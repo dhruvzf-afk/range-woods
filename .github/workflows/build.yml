@@ -1,4 +1,6 @@
 name: Build APK
+permissions:
+  contents: write
 on:
   push:
   workflow_dispatch:
@@ -22,7 +24,7 @@ jobs:
           mkdir -p "$P/app/jni/SDL" "$P/app/jni/src/include/SDL2"
           cp -r "$SDL/Android.mk" "$SDL/include" "$SDL/src" "$P/app/jni/SDL/"
           cp "$SDL"/include/*.h "$P/app/jni/src/include/SDL2/"
-          cp HouseRangeReworkedx3.cpp "$P/app/jni/src/main.cpp"
+          cp HouseRangeRT.cpp "$P/app/jni/src/main.cpp"
           cd "$P/app"
           sed -i 's/YourSourceHere.c/main.cpp/' jni/src/Android.mk
           sed -i 's|^LOCAL_C_INCLUDES := .*|& $(LOCAL_PATH)/include\nLOCAL_CFLAGS := -O3|' jni/src/Android.mk
@@ -42,3 +44,9 @@ jobs:
         with:
           name: RangeWoods-apk
           path: RangeWoods.apk
+      - name: Publish APK as a release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete latest --yes --cleanup-tag || true
+          gh release create latest RangeWoods.apk --title "Range + Woods (latest APK)" --notes "Built from commit ${GITHUB_SHA::7}"
