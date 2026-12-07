@@ -1909,7 +1909,10 @@ static void gGrid(const std::vector<std::vector<V3>>& P, bool wrap, int mat, boo
         }
     }
 }
+static int gPrimDepth = 0;
+FI int gSmoothN(int n) { return n >= 8 ? std::min(40, n + n / 2 + (n & 1)) : n; }   // rounder round things
 static void gDisc(V3 c, V3 n, float r, int segN, int mat, float bias, int ch = -1, int kind = 0, float dome = 0, float star = 0) {
+    if (!gPrimDepth && ch < 0 && star == 0) segN = gSmoothN(segN);
     V3 t1 = norm(fabsf(n.y) < 0.9f ? cross(n, v3(0, 1, 0)) : cross(n, v3(1, 0, 0))), t2 = cross(n, t1);
     int ci = gV(c, n, mat, -1, -1, ch, kind);
     std::vector<int> ring;
@@ -1922,6 +1925,7 @@ static void gDisc(V3 c, V3 n, float r, int segN, int mat, float bias, int ch = -
     for (int i = 0; i < segN; i++) gT(ci, ring[i], ring[(i + 1) % segN], bias);
 }
 static void gCylZ(float cx, float cy, float r, float z0, float z1, int segN, int mat, bool capF, bool capB, int zsegs = 1) {
+    segN = gSmoothN(segN); gPrimDepth++; struct G_ { ~G_() { gPrimDepth--; } } g_;
     std::vector<std::vector<V3>> P;
     for (int i = 0; i <= zsegs; i++) {
         std::vector<V3> row; float z = lerpf(z0, z1, (float)i / zsegs);
@@ -2161,6 +2165,7 @@ static void buildGun() {
 
 // ---------- extra shape helpers ----------
 static void gLatheZ(float cx, float cy, const std::vector<float>& zs, const std::vector<float>& rs, int segN, int mat, bool capF, bool capB, int capMatF = -1) {
+    segN = gSmoothN(segN); gPrimDepth++; struct G_ { ~G_() { gPrimDepth--; } } g_;
     std::vector<std::vector<V3>> P;
     for (size_t i = 0; i < zs.size(); i++) { std::vector<V3> row; for (int j = 0; j < segN; j++) { float a = 2 * PI * j / segN; row.push_back(v3(cx + rs[i] * cosf(a), cy + rs[i] * sinf(a), zs[i])); } P.push_back(row); }
     gGrid(P, true, mat);
@@ -2168,6 +2173,7 @@ static void gLatheZ(float cx, float cy, const std::vector<float>& zs, const std:
     if (capB) gDisc(v3(cx, cy, zs.front()), v3(0, 0, -1), rs.front(), segN, mat, 0);
 }
 static void gCylA(V3 a, V3 b, float r, int segN, int mat, bool caps) {
+    segN = gSmoothN(segN); gPrimDepth++; struct G_ { ~G_() { gPrimDepth--; } } g_;
     V3 ax = norm(b - a), t1 = norm(fabsf(ax.y) < 0.9f ? cross(ax, v3(0, 1, 0)) : cross(ax, v3(1, 0, 0))), t2 = cross(ax, t1);
     std::vector<std::vector<V3>> P(2);
     for (int j = 0; j < segN; j++) { float an = 2 * PI * j / segN; V3 d = t1 * cosf(an) + t2 * sinf(an); P[0].push_back(a + d * r); P[1].push_back(b + d * r); }
@@ -2281,13 +2287,13 @@ static void buildM4() {
     gBox(-0.0125f, 0.028f, -0.116f, 0.0125f, 0.07f, -0.111f, GM_PARK);   // end plate
     // collapsible stock
     { std::vector<float> pz = {-0.255f, -0.405f, -0.426f, -0.432f, -0.41f, -0.37f, -0.29f, -0.262f}, py = {0.071f, 0.071f, 0.062f, -0.066f, -0.071f, -0.045f, 0.012f, 0.03f};
-      gExtrudeX(pz, py, -0.019f, 0.019f, GM_FDE); }
-    gBox(-0.0205f, 0.056f, -0.40f, 0.0205f, 0.0725f, -0.25f, GM_FDE, 2);   // tube shroud
+      gExtrudeX(pz, py, -0.019f, 0.019f, GM_POLY); }
+    gBox(-0.0205f, 0.056f, -0.40f, 0.0205f, 0.0725f, -0.25f, GM_POLY, 2);   // tube shroud
     for (int s = -1; s <= 1; s += 2) { float x = s * 0.0222f;
         float xx = s * 0.0192f;
         gBox(std::min(xx, xx + s * 0.0006f), -0.05f, -0.418f, std::max(xx, xx + s * 0.0006f), -0.028f, -0.398f, GM_DARK, 1, -0.0005f);   // sling slot
         (void)x; }
-    gOBox(v3(0, 0.022f, -0.285f), v3(1, 0, 0), norm(v3(0, 1, -0.5f)), norm(v3(0, 0.5f, 1)), 0.006f, 0.012f, 0.016f, GM_FDE);   // adjust lever
+    gOBox(v3(0, 0.022f, -0.285f), v3(1, 0, 0), norm(v3(0, 1, -0.5f)), norm(v3(0, 0.5f, 1)), 0.006f, 0.012f, 0.016f, GM_POLY);   // adjust lever
     gBox(-0.021f, -0.072f, -0.447f, 0.021f, 0.073f, -0.430f, GM_RUBBER);
     for (int k = 0; k < 6; k++) gBox(-0.0242f, -0.066f + k * 0.022f, -0.4475f, 0.0242f, -0.062f + k * 0.022f, -0.4465f, GM_DARK, 1, -0.0004f);
     // pistol grip, trigger guard, trigger
@@ -3158,11 +3164,6 @@ static void buildUpgrades() {
       for (int sd = -1; sd <= 1; sd += 2) for (int k = 0; k < 6; k++) { float x = sd * 0.0277f, z = 0.142f + k * 0.0255f;
           gBox(std::min(x, x + sd * 0.0006f), BY - 0.0095f, z, std::max(x, x + sd * 0.0006f), BY + 0.0095f, z + 0.016f, GM_DARK, 1, -0.0007f);
           gBox(std::min(x, x + sd * 0.0006f), BY - 0.0085f, z + 0.002f, std::max(x, x + sd * 0.0006f), BY + 0.0085f, z + 0.014f, GM_SATIN, 1, -0.0004f); }
-      gBox(-0.0100f, BY - 0.0345f, 0.178f, 0.0100f, BY - 0.0245f, 0.236f, GM_PARK);
-      gCylA(v3(0, BY - 0.0345f, 0.206f), v3(0, BY - 0.104f, 0.196f), 0.0128f, 16, GM_FDE, true);
-      for (int k = 0; k < 5; k++) gCylA(v3(0, BY - 0.052f - k * 0.011f, 0.2016f - k * 0.0016f), v3(0, BY - 0.0545f - k * 0.011f, 0.2012f - k * 0.0016f), 0.0136f, 16, GM_DARK, false);   // finger grooves
-      gDisc(v3(0, BY - 0.104f, 0.196f), v3(0, -0.2f, -0.03f), 0.0128f, 16, GM_RUBBER, 0, -1, 0, 0.35f);
-      gScrew(v3(-0.0101f, BY - 0.0295f, 0.207f), v3(-1, 0, 0), 0.003f, GM_SATIN); gScrew(v3(0.0101f, BY - 0.0295f, 0.207f), v3(1, 0, 0), 0.003f, GM_SATIN);
       // ambi safety lever on the right and a front takedown pin
       gOBox(v3(0.0128f, 0.012f, -0.052f), v3(1, 0, 0), norm(v3(0, 1, 0.5f)), norm(v3(0, -0.5f, 1)), 0.0013f, 0.004f, 0.013f, GM_PARK); }
     // sniper: sunshade, eye-cup, scope level, tan QD cups, sling studs
@@ -4195,7 +4196,7 @@ static void updateFarSounds(float dt) {
 static const float MUZZLE_V[9] = {450, 910, 400, 640, 375, 600, 450, 380, 255};   // m/s (the two rifles are game-tuned so the drop is visible)
 static const float ZERO_D[9] = {25, 50, 20, 50, 15, 50, 25, 20, 23};          // sights zeroed at (m)
 static const float BULLET_G[9] = {1, 1, 1, 2.5f, 1, 2.5f, 1, 1, 1};            // gravity multiplier: the sniper rifles drop like a heavy round
-static const float SLOWMO = 0.09f;                                              // sniper rounds are shown in bullet-time so you can watch them fly
+static const float SLOWMO = 0.22f;                                              // sniper rounds are shown in bullet-time so you can watch them fly
 static float lastDrop = 0;
 static void hitTarget(int i, V3 p, V3 dir, float dmg, float dist) {
     RTarget& t = rtargets[i]; V3 c, n, up; rtFrame(t, c, n, up);
@@ -5365,7 +5366,7 @@ static void drawWorld() {
             V3 pt = k == 0 ? bl.p : bl.tr[(bl.nt - k) & 15]; float fade = 1.0f - (float)k / (cnt + 1);
             for (int m = 0; m < (k ? 3 : 1); m++) {
                 V3 q = k ? prev + (pt - prev) * ((m + 1) / 3.0f) : pt; float d = std::max(len(q - camPos), 0.5f);
-                float sz = (0.012f + d * 0.0035f) * (k ? 0.55f + 0.45f * fade : 1.6f);
+                float sz = (0.003f + d * 0.0009f) * (k ? 0.5f + 0.5f * fade : 1.3f);
                 emitSprite(q, sz, T_GLOW, v3(1.0f, 0.75f + 0.2f * fade, 0.35f + 0.5f * fade * fade) * (0.6f + fade), 0.35f + 0.65f * fade * fade, 1, -0.06f);
             }
             prev = pt;
