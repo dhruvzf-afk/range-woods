@@ -737,6 +737,7 @@ static void buildAtlas() {
         PUT(T_GWALNUT, x, y, c, c * 0.95f, c * 0.88f); }
     TL { PUT(T_GMARK2, x, y, 0.2f, 0.2f, 0.22f, 0.0f); }
     txtA(T_GMARK2, "SMITH AND WESSON", 4, 9, 1, 2, 0.75f); txtA(T_GMARK2, "MODEL 1917  .45 ACP", 4, 41, 1, 2, 0.75f);
+    txtA(T_GMARK2, "RYTEX AMR 12.7X99", 4, 73, 1, 2, 0.8f); txtA(T_GMARK2, "12 GA PUMP", 4, 105, 1, 2, 0.8f);
     atlas = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STATIC, ATL, ATL);
     SDL_UpdateTexture(atlas, NULL, APX, ATL * 4);
     SDL_SetTextureBlendMode(atlas, SDL_BLENDMODE_BLEND);
@@ -1095,7 +1096,7 @@ static float trailZ(float x) { return 7.0f + 5.0f * sinf((x - 34) * 0.075f) + 2.
 // ground surface: 0 forest floor, 1 grass, 2 concrete, 3 dirt/gravel
 static int groundMat(float x, float z) {
     if (x >= 0 && x < 24 && z >= 0 && z < 10) return 2;
-    if (x >= -6 && x < 30 && z >= 10 && z < 118) return 1;
+    if (x >= -6 && x < 30 && z >= 10 && z < 144) return 1;
     if (x >= 24 && x < 36 && z >= 0 && z < 14) return 3;
     if (x >= 34 && x < 128 && fabsf(z - trailZ(x)) < 1.25f) return 3;
     return 0;
@@ -1259,16 +1260,17 @@ static void buildMap() {
 
     g_cell = 2.0f;
     // ===== downrange =====
-    berm(-6, 0, 10, 112, 3.2f, 2.0f, true, earth);
-    berm(24, 30, 12, 112, 3.2f, 2.0f, true, earth);
-    berm(-6, 30, 112, 118, 7.5f, 1.0f, false, earth);
+    berm(-6, 0, 10, 138, 3.2f, 2.0f, true, earth);
+    berm(24, 30, 12, 138, 3.2f, 2.0f, true, earth);
+    berm(-6, 30, 138, 144, 7.5f, 1.0f, false, earth);
     // floodlights on poles
-    const float FZ[4] = {30, 58, 86, 104};
-    for (int i = 0; i < 4; i++) for (int s = 0; s < 2; s++) {
+    const float FZ[6] = {30, 58, 86, 104, 122, 134};
+    for (int i = 0; i < 6; i++) for (int s = 0; s < 2; s++) {
         float px = s ? 23.6f : 0.4f, lx = s ? 22.9f : 1.1f;
         addCylY(px, FZ[i], 0.09f, 0, 7.0f, 6, steel);
         addBox(px - 0.06f, 6.9f, FZ[i] - 0.06f, lx, 6.98f, FZ[i] + 0.06f, steel, 0, 63, false);
-        int L = addLight(v3(lx, 6.75f, FZ[i]), v3(0.85f, 0.9f, 1.0f), i == 3 ? 1.6f : 1.25f, 27.0f, 0.016f, 0);
+        static int poleL[2]; if (i == 0 && false) poleL[s] = 0;
+        int L = i < 4 ? (poleL[s] = addLight(v3(lx, 6.75f, FZ[i]), v3(0.85f, 0.9f, 1.0f), i >= 3 ? 1.6f : 1.25f, 27.0f, 0.016f, 0)) : poleL[s];   // far poles share the last lamp's light slot
         addBox(lx - 0.25f, 6.75f, FZ[i] - 0.18f, lx + 0.25f, 7.0f, FZ[i] + 0.18f, dark, 0, 63, false);
         addBox(lx - 0.22f, 6.74f, FZ[i] - 0.15f, lx + 0.22f, 6.76f, FZ[i] + 0.15f, mk(T_WHITE, 0.2f, 0.2f, 0.2f, -1, L, 2.6f), 0, 63, false);
         addGlow(v3(lx, 6.72f, FZ[i]), 1.6f, 0.4f, v3(0.85f, 0.9f, 1.0f), L);
@@ -1303,7 +1305,9 @@ static void buildMap() {
     addBox(LC[3] - 1.1f, 0, 29.8f, LC[3] + 1.1f, 0.12f, 30.25f, steel, F_SOLID | F_AO);
     for (int k = 0; k < 3; k++) addPopper(LC[3] - 0.65f + k * 0.65f, 20);
     // swinging steel at 35 / 50 / 75 / 100 m
-    struct GS_ { float x, d, r; } gs[4] = {{17.0f, 35, 0.25f}, {21.2f, 50, 0.3f}, {19.0f, 75, 0.38f}, {22.4f, 100, 0.48f}};
+    struct GS_ { float x, d, r; } gs[] = {{17.0f, 35, 0.25f}, {21.2f, 50, 0.3f}, {19.0f, 75, 0.38f}, {22.4f, 100, 0.48f},
+        {3.0f, 45, 0.22f}, {8.0f, 60, 0.28f}, {13.0f, 70, 0.32f}, {4.5f, 85, 0.36f}, {9.5f, 95, 0.42f}, {15.0f, 105, 0.46f},
+        {2.8f, 110, 0.5f}, {7.5f, 118, 0.55f}, {12.5f, 124, 0.6f}, {18.0f, 120, 0.6f}, {22.0f, 126, 0.65f}, {5.0f, 126, 0.7f}};
     for (auto& g : gs) {
         float top = 1.1f + 2 * g.r + 0.45f, hw = g.r + 0.35f, z = 10 + g.d;
         post(g.x - hw, z, 0.04f, top + 0.05f, steel); post(g.x + hw, z, 0.04f, top + 0.05f, steel);
@@ -1314,6 +1318,18 @@ static void buildMap() {
     addBox(1.0f, 0.18f, 39.95f, 23.0f, 0.24f, 40.05f, steel, F_SOLID);
     addBox(0.5f, 0, 39.3f, 23.5f, 0.5f, 39.6f, conc, F_SOLID | F_AO | F_OCC);
     addPaper(12, 30, RT_MOVER);
+    // far-back dummies: paper silhouettes on stands all the way down the range, and steel popper banks
+    { const float PX[] = {4, 9, 15, 20, 2.5f, 12, 18, 6, 21, 10, 15.5f, 3.5f, 19.5f, 13, 8};
+      const float PDD[] = {45, 55, 62, 70, 80, 88, 92, 98, 104, 112, 116, 120, 122, 128, 130};
+      for (int i = 0; i < 15; i++) { float x = PX[i], z = 10 + PDD[i];
+        post(x - 0.34f, z + 0.03f, 0.025f, 1.85f, wood); post(x + 0.34f, z + 0.03f, 0.025f, 1.85f, wood);
+        addBox(x - 0.37f, 0, z - 0.25f, x + 0.37f, 0.12f, z + 0.3f, wood, F_SOLID | F_AO);
+        addPaper(x, PDD[i]); }
+      const float BD[3] = {55, 85, 115}; const float BX[3] = {11.5f, 6.5f, 17.5f};
+      for (int b = 0; b < 3; b++) { float z = 10 + BD[b];
+        addBox(BX[b] - 1.5f, 0, z - 0.45f, BX[b] + 1.5f, 0.12f, z + 0.45f, steel, F_SOLID | F_AO);
+        for (int k = 0; k < 5; k++) addPopper(BX[b] - 1.2f + k * 0.6f, BD[b]); }
+    }
 
     g_cell = 1.0f;
     // ===== the clearing past the gate =====
@@ -1357,7 +1373,7 @@ static void buildMap() {
     // keep-out zones: the range and its banks, the gate clearing, the trail and the campfire
     auto freeSpot = [&](float x, float z, float pad) {
         if (x < MX0 + 2 || x > MX1 - 2 || z < MZ0 + 2 || z > MZ1 - 1.5f) return false;
-        if (x > -6 - pad && x < 30 + pad && z > -0.6f - pad && z < 118) return false;
+        if (x > -6 - pad && x < 30 + pad && z > -0.6f - pad && z < 144) return false;
         if (x > 23 && x < 37 + pad && z > -3 - pad && z < 15 + pad) return false;
         if (x > 33 && x < 128 && fabsf(z - trailZ(x)) < 1.6f + pad) return false;
         if (sq(x - cabin.x) + sq(z - cabin.z) < sq(9.0f + pad)) return false;
@@ -1775,7 +1791,7 @@ static void emitOBoxDyn(V3 c, V3 ax, V3 ay, V3 az, float hx, float hy, float hz,
 // ===================================================================
 //  7. THE REVOLVER - stainless .50 six-shooter, built from math
 // ===================================================================
-enum { GM_STEEL, GM_DARK, GM_RUBBER, GM_BRASS, GM_COPPER, GM_RED, GM_BLACK, GM_SATIN, GM_PARK, GM_POLY, GM_HULL, GM_GLASS, GM_ALU, GM_GLOVE, GM_SLEEVE, GM_NIT, GM_FRAME, GM_WOOD, GM_BLUE, GM_WALNUT, GM_CASE, GM_OD, GM_COUNT };
+enum { GM_STEEL, GM_DARK, GM_RUBBER, GM_BRASS, GM_COPPER, GM_RED, GM_BLACK, GM_SATIN, GM_PARK, GM_POLY, GM_HULL, GM_GLASS, GM_ALU, GM_GLOVE, GM_SLEEVE, GM_NIT, GM_FRAME, GM_WOOD, GM_BLUE, GM_WALNUT, GM_CASE, GM_OD, GM_FDE, GM_CERA, GM_GMET, GM_COUNT };
 enum { GP_FRAME, GP_CYL, GP_CRANE, GP_HAMMER, GP_TRIGGER, GP_ROUND,
        GP_M4, GP_M4MAG, GP_M4CH, GP_SG, GP_SGPUMP, GP_SGSHELL, GP_SN, GP_SNBOLT, GP_SNMAG, GP_HANDR, GP_HANDL,
        GP_GLOCK, GP_GLSLIDE, GP_GLBARREL, GP_GLMAG, GP_DEAGLE, GP_DESLIDE, GP_DEMAG, GP_M24, GP_M24BOLT, GP_M24ROUND, GP_PT, GP_PTSLIDE, GP_PTMAG, GP_PTHAM, GP_PTTRIG,
@@ -1797,7 +1813,8 @@ static int matTile(int mat) {
     switch (mat) {
         case GM_STEEL: case GM_SATIN: case GM_BRASS: case GM_COPPER: return T_GSTEEL;
         case GM_PARK: case GM_ALU: case GM_BLACK: case GM_NIT: return T_GMETAL;
-        case GM_POLY: case GM_HULL: case GM_RUBBER: case GM_FRAME: case GM_OD: return T_GPOLY;
+        case GM_POLY: case GM_HULL: case GM_RUBBER: case GM_FRAME: case GM_OD: case GM_FDE: return T_GPOLY;
+        case GM_CERA: case GM_GMET: return T_GMETAL;
         case GM_GLOVE: case GM_SLEEVE: return T_GLEATHER;
         case GM_WOOD: return T_GWOOD;
         case GM_WALNUT: return T_GWALNUT;
@@ -2264,17 +2281,17 @@ static void buildM4() {
     gBox(-0.0125f, 0.028f, -0.116f, 0.0125f, 0.07f, -0.111f, GM_PARK);   // end plate
     // collapsible stock
     { std::vector<float> pz = {-0.255f, -0.405f, -0.426f, -0.432f, -0.41f, -0.37f, -0.29f, -0.262f}, py = {0.071f, 0.071f, 0.062f, -0.066f, -0.071f, -0.045f, 0.012f, 0.03f};
-      gExtrudeX(pz, py, -0.019f, 0.019f, GM_POLY); }
-    gBox(-0.0205f, 0.056f, -0.40f, 0.0205f, 0.0725f, -0.25f, GM_POLY, 2);   // tube shroud
+      gExtrudeX(pz, py, -0.019f, 0.019f, GM_FDE); }
+    gBox(-0.0205f, 0.056f, -0.40f, 0.0205f, 0.0725f, -0.25f, GM_FDE, 2);   // tube shroud
     for (int s = -1; s <= 1; s += 2) { float x = s * 0.0222f;
         float xx = s * 0.0192f;
         gBox(std::min(xx, xx + s * 0.0006f), -0.05f, -0.418f, std::max(xx, xx + s * 0.0006f), -0.028f, -0.398f, GM_DARK, 1, -0.0005f);   // sling slot
         (void)x; }
-    gOBox(v3(0, 0.022f, -0.285f), v3(1, 0, 0), norm(v3(0, 1, -0.5f)), norm(v3(0, 0.5f, 1)), 0.006f, 0.012f, 0.016f, GM_POLY);   // adjust lever
+    gOBox(v3(0, 0.022f, -0.285f), v3(1, 0, 0), norm(v3(0, 1, -0.5f)), norm(v3(0, 0.5f, 1)), 0.006f, 0.012f, 0.016f, GM_FDE);   // adjust lever
     gBox(-0.021f, -0.072f, -0.447f, 0.021f, 0.073f, -0.430f, GM_RUBBER);
     for (int k = 0; k < 6; k++) gBox(-0.0242f, -0.066f + k * 0.022f, -0.4475f, 0.0242f, -0.062f + k * 0.022f, -0.4465f, GM_DARK, 1, -0.0004f);
     // pistol grip, trigger guard, trigger
-    gGripLoft(v3(0, -0.018f, -0.046f), v3(0, -0.112f, -0.079f), 0.0128f, 0.0185f, 0.0205f, GM_POLY, 1.0f, 0.08f, 0.12f);
+    gGripLoft(v3(0, -0.018f, -0.046f), v3(0, -0.112f, -0.079f), 0.0128f, 0.0185f, 0.0205f, GM_FDE, 1.0f, 0.08f, 0.12f);
     { std::vector<V3> path; V3 pts[] = {v3(0, -0.016f, 0.018f), v3(0, -0.035f, 0.018f), v3(0, -0.046f, 0.008f), v3(0, -0.047f, -0.012f), v3(0, -0.044f, -0.03f), v3(0, -0.034f, -0.04f)};
       for (auto& q : pts) path.push_back(q); gTube(path, 0.0068f, 0.0034f, GM_PARK, v3(0, -0.025f, -0.01f)); }
     { std::vector<V3> path; for (int i = 0; i <= 6; i++) { float t = i / 6.0f; path.push_back(v3(0, -0.019f - 0.017f * t, -0.004f - 0.006f * sinf(PI * t * 0.9f) + 0.002f * t)); }
@@ -2285,7 +2302,7 @@ static void buildM4() {
       for (int i = 0; i <= 10; i++) { float z = lerpf(0.131f, 0.296f, i / 10.0f); std::vector<V3> row;
           for (int j = 0; j < 60; j++) { float a = 2 * PI * j / 60, r = 0.0258f + 0.0017f * cosf(a * 12); row.push_back(v3(r * cosf(a), BY + r * sinf(a) * 1.04f, z)); }
           P.push_back(row); }
-      gGrid(P, true, GM_POLY); }
+      gGrid(P, true, GM_FDE); }
     for (int s = -1; s <= 1; s += 2) gBox(s * 0.0278f - 0.0006f, BY - 0.0012f, 0.131f, s * 0.0278f + 0.0006f, BY + 0.0012f, 0.296f, GM_DARK, 1, -0.0005f);   // seam
     gLatheZ(0, BY, {0.296f, 0.298f, 0.307f}, {0.0275f, 0.0275f, 0.0255f}, 24, GM_PARK, true, false);
     // gas block / front sight tower with two legs + protective wings + post
@@ -2395,21 +2412,21 @@ static void buildShotgun() {
 static void buildSniper() {
     GPc = &gp[GP_SN]; const float BB = 0.05f, SY = 0.128f;
     // receiver with flats + recoil lug
-    gLatheZ(0, BB, {-0.075f, -0.07f, 0.165f, 0.17f}, {0.019f, 0.021f, 0.021f, 0.019f}, 22, GM_PARK, true, true);
-    gBox(-0.0185f, BB - 0.006f, -0.06f, 0.0185f, BB + 0.006f, 0.16f, GM_PARK, 3);
+    gLatheZ(0, BB, {-0.075f, -0.07f, 0.165f, 0.17f}, {0.019f, 0.021f, 0.021f, 0.019f}, 22, GM_CERA, true, true);
+    gBox(-0.0185f, BB - 0.006f, -0.06f, 0.0185f, BB + 0.006f, 0.16f, GM_CERA, 3);
     gBox(0.0196f, BB - 0.004f, -0.002f, 0.0212f, BB + 0.012f, 0.07f, GM_DARK, 1, -0.0005f);
     gBox(0.0197f, BB - 0.001f, 0.006f, 0.0214f, BB + 0.009f, 0.06f, GM_SATIN, 1, -0.0009f);
     // chassis + forend with M-LOK slots and lightening cuts
     { std::vector<float> px = {0.027f, 0.027f, 0.023f, -0.023f, -0.027f, -0.027f}, py = {-0.010f, BB - 0.01f, BB - 0.006f, BB - 0.006f, BB - 0.01f, -0.010f};
-      gExtrudeZ(px, py, -0.08f, 0.17f, 3, GM_PARK, false); }
+      gExtrudeZ(px, py, -0.08f, 0.17f, 3, GM_CERA, false); }
     { std::vector<float> px = {0.030f, 0.030f, 0.026f, -0.026f, -0.030f, -0.030f, -0.026f, 0.026f}, py = {-0.006f, 0.074f, 0.078f, 0.078f, 0.074f, -0.006f, -0.011f, -0.011f};
-      gExtrudeZ(px, py, 0.17f, 0.48f, 8, GM_PARK, true); }
+      gExtrudeZ(px, py, 0.17f, 0.48f, 8, GM_CERA, true); }
     for (int k = 0; k < 5; k++) for (int sd = -1; sd <= 1; sd += 2) { float x = sd * 0.0301f, z = 0.19f + k * 0.056f;
         gBox(std::min(x, x + sd * 0.0006f), 0.012f, z, std::max(x, x + sd * 0.0006f), 0.022f, z + 0.032f, GM_DARK, 1, -0.0005f);
         gBox(std::min(x, x + sd * 0.0006f), 0.04f, z + 0.006f, std::max(x, x + sd * 0.0006f), 0.062f, z + 0.026f, GM_DARK, 1, -0.0005f); }
     for (int k = 0; k < 4; k++) gBox(-0.01f, -0.0116f, 0.2f + k * 0.065f, 0.01f, -0.0108f, 0.235f + k * 0.065f, GM_DARK, 1, -0.0005f);
-    gRail(-0.011f, 0.011f, 0.086f, 0.18f, 0.47f, GM_PARK);
-    gRail(-0.011f, 0.011f, BB + 0.03f, -0.085f, 0.165f, GM_PARK);
+    gRail(-0.011f, 0.011f, 0.086f, 0.18f, 0.47f, GM_CERA);
+    gRail(-0.011f, 0.011f, BB + 0.03f, -0.085f, 0.165f, GM_CERA);
     // fluted barrel
     { std::vector<std::vector<V3>> P; float zs[] = {0.48f, 0.53f, 0.545f, 0.80f, 0.815f, 0.865f};
       for (int i = 0; i < 6; i++) { std::vector<V3> row; float fl = (i >= 2 && i <= 3) ? 1.0f : 0.0f;
@@ -2441,33 +2458,33 @@ static void buildSniper() {
     gLatheZ(0, SY, {0.0f, 0.02f}, {0.0179f, 0.0179f}, 28, GM_PARK, false, false);   // magnification ring
     gBox(0.017f, SY - 0.003f, -0.07f, 0.03f, SY + 0.003f, -0.064f, GM_PARK);        // throw lever
     // grip + trigger guard + trigger
-    gGripLoft(v3(0, -0.012f, -0.058f), v3(0, -0.118f, -0.08f), 0.014f, 0.019f, 0.021f, GM_POLY, 1.0f, 0.1f, 0.15f);
+    gGripLoft(v3(0, -0.012f, -0.058f), v3(0, -0.118f, -0.08f), 0.014f, 0.019f, 0.021f, GM_FDE, 1.0f, 0.1f, 0.15f);
     { std::vector<V3> path; V3 pts[] = {v3(0, -0.01f, 0.02f), v3(0, -0.036f, 0.02f), v3(0, -0.048f, 0.006f), v3(0, -0.049f, -0.02f), v3(0, -0.044f, -0.04f), v3(0, -0.03f, -0.05f)};
-      for (auto& q : pts) path.push_back(q); gTube(path, 0.0075f, 0.0034f, GM_PARK, v3(0, -0.025f, -0.015f)); }
+      for (auto& q : pts) path.push_back(q); gTube(path, 0.0075f, 0.0034f, GM_CERA, v3(0, -0.025f, -0.015f)); }
     { std::vector<V3> path; for (int i = 0; i <= 6; i++) { float t = i / 6.0f; path.push_back(v3(0, -0.012f - 0.018f * t, -0.008f - 0.005f * sinf(PI * t * 0.9f))); }
       gTube(path, 0.0028f, 0.0025f, GM_SATIN, v3(0, -0.02f, -0.025f)); }
-    gBox(-0.003f, -0.012f, 0.122f, 0.003f, -0.004f, 0.134f, GM_PARK);   // mag release paddle
+    gBox(-0.003f, -0.012f, 0.122f, 0.003f, -0.004f, 0.134f, GM_CERA);   // mag release paddle
     // skeleton stock: beam, adjustable cheek riser, butt plate, lower bar, monopod
-    gBox(-0.017f, 0.03f, -0.42f, 0.017f, 0.072f, -0.075f, GM_PARK, 5);
+    gBox(-0.017f, 0.03f, -0.42f, 0.017f, 0.072f, -0.075f, GM_CERA, 5);
     for (int k = 0; k < 3; k++) for (int sd = -1; sd <= 1; sd += 2) { float x = sd * 0.0171f; gBox(std::min(x, x + sd * 0.0006f), 0.038f, -0.37f + k * 0.08f, std::max(x, x + sd * 0.0006f), 0.064f, -0.32f + k * 0.08f, GM_DARK, 1, -0.0005f); }
-    gBox(-0.02f, 0.078f, -0.36f, 0.02f, 0.098f, -0.17f, GM_POLY, 3);
+    gBox(-0.02f, 0.078f, -0.36f, 0.02f, 0.098f, -0.17f, GM_FDE, 3);
     gBox(-0.008f, 0.072f, -0.3f, 0.008f, 0.078f, -0.29f, GM_SATIN); gBox(-0.008f, 0.072f, -0.23f, 0.008f, 0.078f, -0.22f, GM_SATIN);
-    gKnurlA(v3(0.017f, 0.06f, -0.26f), v3(0.03f, 0.06f, -0.26f), 0.008f, 10, GM_PARK, true);   // cheek knob
-    gBox(-0.022f, -0.135f, -0.448f, 0.022f, 0.082f, -0.42f, GM_PARK);
+    gKnurlA(v3(0.017f, 0.06f, -0.26f), v3(0.03f, 0.06f, -0.26f), 0.008f, 10, GM_CERA, true);   // cheek knob
+    gBox(-0.022f, -0.135f, -0.448f, 0.022f, 0.082f, -0.42f, GM_CERA);
     gBox(-0.025f, -0.137f, -0.47f, 0.025f, 0.084f, -0.448f, GM_RUBBER);
     for (int k = 0; k < 8; k++) gBox(-0.0252f, -0.13f + k * 0.027f, -0.4705f, 0.0252f, -0.126f + k * 0.027f, -0.4695f, GM_DARK, 1, -0.0004f);
     { V3 A = v3(0, -0.03f, -0.11f), Bp = v3(0, -0.115f, -0.425f), d = norm(Bp - A), up = norm(cross(d, v3(1, 0, 0))); if (up.y < 0) up = -up;
-      gOBox((A + Bp) * 0.5f, v3(1, 0, 0), up, d, 0.015f, 0.012f, len(Bp - A) * 0.5f, GM_PARK); }
-    gBox(-0.008f, -0.18f, -0.395f, 0.008f, -0.115f, -0.375f, GM_PARK);
-    gKnurlA(v3(-0.016f, -0.16f, -0.385f), v3(0.016f, -0.16f, -0.385f), 0.011f, 12, GM_PARK, true);
+      gOBox((A + Bp) * 0.5f, v3(1, 0, 0), up, d, 0.015f, 0.012f, len(Bp - A) * 0.5f, GM_CERA); }
+    gBox(-0.008f, -0.18f, -0.395f, 0.008f, -0.115f, -0.375f, GM_CERA);
+    gKnurlA(v3(-0.016f, -0.16f, -0.385f), v3(0.016f, -0.16f, -0.385f), 0.011f, 12, GM_CERA, true);
     gBox(-0.014f, -0.196f, -0.405f, 0.014f, -0.18f, -0.365f, GM_RUBBER);
     // folded bipod: hinge block, round legs with adjust collars, rubber feet
-    gBox(-0.022f, -0.03f, 0.40f, 0.022f, -0.011f, 0.447f, GM_PARK);
-    gKnurlA(v3(-0.026f, -0.022f, 0.424f), v3(0.026f, -0.022f, 0.424f), 0.006f, 10, GM_PARK, true);
+    gBox(-0.022f, -0.03f, 0.40f, 0.022f, -0.011f, 0.447f, GM_CERA);
+    gKnurlA(v3(-0.026f, -0.022f, 0.424f), v3(0.026f, -0.022f, 0.424f), 0.006f, 10, GM_CERA, true);
     for (int sd = -1; sd <= 1; sd += 2) {
-        gCylA(v3(sd * 0.0145f, -0.034f, 0.44f), v3(sd * 0.0145f, -0.034f, 0.62f), 0.0058f, 12, GM_PARK, false);
+        gCylA(v3(sd * 0.0145f, -0.034f, 0.44f), v3(sd * 0.0145f, -0.034f, 0.62f), 0.0058f, 12, GM_CERA, false);
         gCylA(v3(sd * 0.0145f, -0.034f, 0.60f), v3(sd * 0.0145f, -0.034f, 0.68f), 0.0046f, 12, GM_SATIN, false);
-        gKnurlA(v3(sd * 0.0145f, -0.034f, 0.555f), v3(sd * 0.0145f, -0.034f, 0.57f), 0.0072f, 10, GM_PARK, false);
+        gKnurlA(v3(sd * 0.0145f, -0.034f, 0.555f), v3(sd * 0.0145f, -0.034f, 0.57f), 0.0072f, 10, GM_CERA, false);
         gLatheZ(sd * 0.0145f, -0.034f, {0.68f, 0.683f, 0.70f}, {0.006f, 0.009f, 0.007f}, 12, GM_RUBBER, true, true); }
     // bolt
     GPc = &gp[GP_SNBOLT];
@@ -2579,12 +2596,12 @@ static const V3 GL_GT = {0, -0.022f, -0.042f}, GL_GB = {0, -0.124f, -0.072f};   
 static void buildGlock() {
     GPc = &gp[GP_GLOCK];
     // polymer frame: dust cover with accessory rail, receiver, beavertail
-    gSlabSym({0.0105f, 0.0116f, 0.0116f}, {-0.0255f, -0.0235f, -0.0105f}, -0.072f, 0.104f, 6, GM_FRAME);
+    gSlabSym({0.0105f, 0.0116f, 0.0116f}, {-0.0255f, -0.0235f, -0.0105f}, -0.072f, 0.104f, 6, GM_FDE);
     for (int k = 0; k < 3; k++) gBox(-0.0095f, -0.0259f, 0.06f + k * 0.0125f, 0.0095f, -0.0253f, 0.066f + k * 0.0125f, GM_DARK, 1, -0.0005f);
     for (int sd = -1; sd <= 1; sd += 2) gBox(sd > 0 ? 0.0116f : -0.0121f, -0.0205f, 0.04f, sd > 0 ? 0.0121f : -0.0116f, -0.0185f, 0.1f, GM_DARK, 1, -0.0004f);
-    gBox(-0.0118f, -0.034f, -0.075f, 0.0118f, -0.0105f, -0.03f, GM_FRAME, 2);
-    gBox(-0.0112f, -0.03f, -0.088f, 0.0112f, -0.0205f, -0.07f, GM_FRAME);   // beavertail
-    gGripLoft(GL_GT, GL_GB, 0.0148f, 0.0215f, 0.022f, GM_FRAME, 0.0f, 0.04f, 0.1f);
+    gBox(-0.0118f, -0.034f, -0.075f, 0.0118f, -0.0105f, -0.03f, GM_FDE, 2);
+    gBox(-0.0112f, -0.03f, -0.088f, 0.0112f, -0.0205f, -0.07f, GM_FDE);   // beavertail
+    gGripLoft(GL_GT, GL_GB, 0.0148f, 0.0215f, 0.022f, GM_FDE, 0.0f, 0.04f, 0.1f);
     // stippled grip panels + thumb ledge texture (darker patches)
     for (int sd = -1; sd <= 1; sd += 2) for (int k = 0; k < 5; k++) {
         V3 c = lerp3(GL_GT, GL_GB, 0.25f + k * 0.13f) + v3(sd * 0.0162f, 0, 0.0f);
@@ -2592,7 +2609,7 @@ static void buildGlock() {
     }
     // trigger guard (square front) + trigger with safety blade
     { std::vector<V3> path = {v3(0, -0.024f, 0.037f), v3(0, -0.05f, 0.037f), v3(0, -0.0556f, 0.031f), v3(0, -0.057f, 0.004f), v3(0, -0.0555f, -0.02f), v3(0, -0.047f, -0.033f), v3(0, -0.032f, -0.04f)};
-      gTube(path, 0.0058f, 0.0045f, GM_FRAME, v3(0, -0.04f, 0)); }
+      gTube(path, 0.0058f, 0.0045f, GM_FDE, v3(0, -0.04f, 0)); }
     { std::vector<V3> path; for (int i = 0; i <= 6; i++) { float t = i / 6.0f; path.push_back(v3(0, -0.019f - 0.026f * t, 0.012f - 0.008f * sinf(PI * t * 0.8f) - 0.004f * t)); }
       gTube(path, 0.0034f, 0.003f, GM_BLACK, v3(0, -0.03f, -0.01f));
       gBox(-0.0011f, -0.038f, 0.004f, 0.0011f, -0.026f, 0.009f, GM_BLACK); }
@@ -2614,7 +2631,7 @@ static void buildGlock() {
     gBox(0.0129f, 0.0092f, -0.037f, 0.0136f, 0.0132f, -0.006f, GM_NIT);                      // extractor
     gBox(-0.0139f, 0.001f, -0.073f, -0.0128f, 0.0085f, -0.061f, GM_BLACK);                     // full-auto selector
     gDisc(v3(-0.014f, 0.0048f, -0.067f), v3(-1, 0, 0), 0.0026f, 10, GM_BLACK, -0.0004f, -1, 0, 0.5f);
-    gBox(-0.009f, -0.006f, -0.0846f, 0.009f, 0.016f, -0.0839f, GM_FRAME, 1, -0.0004f);         // slide cover plate
+    gBox(-0.009f, -0.006f, -0.0846f, 0.009f, 0.016f, -0.0839f, GM_FDE, 1, -0.0004f);         // slide cover plate
     gBox(-0.0082f, 0.0207f, -0.078f, -0.0024f, 0.0287f, -0.067f, GM_BLACK); gBox(0.0024f, 0.0207f, -0.078f, 0.0082f, 0.0287f, -0.067f, GM_BLACK);
     gBox(-0.0024f, 0.0207f, -0.078f, 0.0024f, 0.0232f, -0.067f, GM_BLACK);                     // rear sight
     gBox(-0.0016f, 0.0207f, 0.1f, 0.0016f, 0.0286f, 0.1065f, GM_BLACK);                        // front sight
@@ -2629,9 +2646,9 @@ static void buildGlock() {
     // 33-round extended magazine (seated position)
     GPc = &gp[GP_GLMAG];
     { V3 T = norm(GL_GB - GL_GT), top = GL_GT + T * 0.004f + v3(0, 0, 0.004f), bot = top + T * 0.168f;
-      gOBoxSeg(top, bot, v3(1, 0, 0), 0.0104f, 0.0158f, 8, GM_FRAME);
+      gOBoxSeg(top, bot, v3(1, 0, 0), 0.0104f, 0.0158f, 8, GM_FDE);
       V3 F = norm(cross(v3(1, 0, 0), -T));
-      gOBox(bot + T * 0.004f + F * 0.002f, v3(1, 0, 0), -T, F, 0.0125f, 0.004f, 0.019f, GM_FRAME);                   // base plate
+      gOBox(bot + T * 0.004f + F * 0.002f, v3(1, 0, 0), -T, F, 0.0125f, 0.004f, 0.019f, GM_FDE);                   // base plate
       for (int k = 0; k < 6; k++) gOBox(top + T * (0.105f + k * 0.009f) + v3(0.0105f, 0, 0), v3(1, 0, 0), -T, F, 0.0003f, 0.0012f, 0.011f, GM_DARK, -0.0004f);   // witness ridges
       gRound(top - T * 0.002f + F * -0.009f, F, 0.0048f, 0.0145f, 0.007f, GM_BRASS); }
 }
@@ -2641,13 +2658,13 @@ static const V3 DE_GT = {0, -0.028f, -0.078f}, DE_GB = {0, -0.136f, -0.102f};
 static void buildDeagle() {
     GPc = &gp[GP_DEAGLE];
     // fixed polygonal barrel with top rail and ported muzzle
-    gSlabSym({0.0136f, 0.0136f, 0.0102f}, {-0.0165f, 0.0165f, 0.0222f}, 0.026f, 0.168f, 8, GM_NIT);
-    gRail(-0.0062f, 0.0062f, 0.0262f, 0.032f, 0.158f, GM_NIT);
+    gSlabSym({0.0136f, 0.0136f, 0.0102f}, {-0.0165f, 0.0165f, 0.0222f}, 0.026f, 0.168f, 8, GM_STEEL);
+    gRail(-0.0062f, 0.0062f, 0.0262f, 0.032f, 0.158f, GM_STEEL);
     for (int k = 0; k < 4; k++) gBox(-0.0063f, 0.0262f, 0.135f + k * 0.0075f, 0.0063f, 0.0306f, 0.1385f + k * 0.0075f, GM_DARK, 1, -0.0005f);   // brake ports
     for (int sd = -1; sd <= 1; sd += 2) gBox(sd > 0 ? 0.0136f : -0.0141f, 0.0005f, 0.045f, sd > 0 ? 0.0141f : -0.0136f, 0.0022f, 0.15f, GM_DARK, 1, -0.0004f);
     gDisc(v3(0, 0, 0.1683f), v3(0, 0, 1), 0.0095f, 18, GM_SATIN, -0.0004f);
     gDisc(v3(0, 0, 0.1686f), v3(0, 0, 1), 0.0068f, 16, GM_DARK, -0.0008f);
-    gBox(-0.0018f, 0.0306f, 0.146f, 0.0018f, 0.038f, 0.155f, GM_NIT);   // front sight
+    gBox(-0.0018f, 0.0306f, 0.146f, 0.0018f, 0.038f, 0.155f, GM_STEEL);   // front sight
     // steel frame, tang, exposed hammer
     gSlabSym({0.0128f, 0.0136f, 0.0136f}, {-0.037f, -0.034f, -0.0165f}, -0.122f, 0.062f, 6, GM_NIT);
     gBox(-0.012f, -0.031f, -0.142f, 0.012f, -0.021f, -0.118f, GM_NIT);
@@ -2670,23 +2687,23 @@ static void buildDeagle() {
     for (int sd = -1; sd <= 1; sd += 2) { gScrew(v3(sd * 0.0137f, -0.026f, 0.03f), v3((float)sd, 0, 0), 0.0024f, GM_NIT); gScrew(v3(sd * 0.0137f, -0.026f, -0.1f), v3((float)sd, 0, 0), 0.0022f, GM_NIT); }
     // slide (moves): ambidextrous safety, serrations, ejection port, rear sight
     GPc = &gp[GP_DESLIDE];
-    gSlabSym({0.0158f, 0.0158f, 0.0118f}, {-0.0165f, 0.0178f, 0.0262f}, -0.126f, 0.026f, 6, GM_NIT);
+    gSlabSym({0.0158f, 0.0158f, 0.0118f}, {-0.0165f, 0.0178f, 0.0262f}, -0.126f, 0.026f, 6, GM_STEEL);
     gSerr(0.0158f, -0.012f, 0.0165f, -0.118f, 0.0058f, 8, 0.0025f);
     gBox(0.0158f, 0.002f, -0.042f, 0.0164f, 0.0205f, 0.014f, GM_DARK, 1, -0.0005f);
     for (int sd = -1; sd <= 1; sd += 2) {
         V3 c = v3(sd * 0.0166f, 0.012f, -0.111f);
-        gCylA(c - v3(sd * 0.0008f, 0, 0), c + v3(sd * 0.0012f, 0, 0), 0.0062f, 14, GM_NIT, true);
-        gBox(sd > 0 ? 0.0166f : -0.0178f, 0.013f, -0.111f, sd > 0 ? 0.0178f : -0.0166f, 0.0175f, -0.096f, GM_NIT);
+        gCylA(c - v3(sd * 0.0008f, 0, 0), c + v3(sd * 0.0012f, 0, 0), 0.0062f, 14, GM_STEEL, true);
+        gBox(sd > 0 ? 0.0166f : -0.0178f, 0.013f, -0.111f, sd > 0 ? 0.0178f : -0.0166f, 0.0175f, -0.096f, GM_STEEL);
         if (sd < 0) gDisc(c + v3(-0.0014f, -0.0025f, 0.002f), v3(-1, 0, 0), 0.0012f, 8, GM_RED, -0.0006f);
     }
-    gBox(-0.0095f, 0.0262f, -0.122f, -0.0022f, 0.0335f, -0.108f, GM_NIT); gBox(0.0022f, 0.0262f, -0.122f, 0.0095f, 0.0335f, -0.108f, GM_NIT);
-    gBox(-0.0022f, 0.0262f, -0.122f, 0.0022f, 0.0285f, -0.108f, GM_NIT);
+    gBox(-0.0095f, 0.0262f, -0.122f, -0.0022f, 0.0335f, -0.108f, GM_STEEL); gBox(0.0022f, 0.0262f, -0.122f, 0.0095f, 0.0335f, -0.108f, GM_STEEL);
+    gBox(-0.0022f, 0.0262f, -0.122f, 0.0022f, 0.0285f, -0.108f, GM_STEEL);
     // 7-round steel magazine
     GPc = &gp[GP_DEMAG];
     { V3 T = norm(DE_GB - DE_GT), top = DE_GT + T * 0.004f + v3(0, 0, 0.003f), bot = top + T * 0.103f;
       gOBoxSeg(top, bot, v3(1, 0, 0), 0.0112f, 0.0215f, 6, GM_SATIN);
       V3 F = norm(cross(v3(1, 0, 0), -T));
-      gOBox(bot + T * 0.004f, v3(1, 0, 0), -T, F, 0.0158f, 0.0045f, 0.0262f, GM_NIT);
+      gOBox(bot + T * 0.004f, v3(1, 0, 0), -T, F, 0.0158f, 0.0045f, 0.0262f, GM_STEEL);
       gRound(top - T * 0.003f - F * 0.016f, F, 0.0068f, 0.022f, 0.01f, GM_BRASS); }
 }
 
@@ -2700,28 +2717,28 @@ static void buildM24() {
             {-0.045f, 0.032f, -0.04f, 0.021f}, {0.02f, 0.032f, -0.028f, 0.0225f}, {0.15f, 0.033f, -0.03f, 0.0232f}, {0.28f, 0.032f, -0.027f, 0.022f},
             {0.335f, 0.029f, -0.02f, 0.019f}, {0.35f, 0.024f, -0.012f, 0.014f}}, GM_OD);
     // adjustable butt: spacers + plate + recoil pad
-    gBox(-0.018f, -0.1f, -0.478f, 0.018f, 0.058f, -0.468f, GM_PARK);
+    gBox(-0.018f, -0.1f, -0.478f, 0.018f, 0.058f, -0.468f, GM_GMET);
     gBox(-0.0165f, -0.097f, -0.49f, 0.0165f, 0.055f, -0.478f, GM_SATIN);
     gBox(-0.019f, -0.104f, -0.505f, 0.019f, 0.061f, -0.49f, GM_RUBBER);
     for (int k = 0; k < 7; k++) gBox(-0.0192f, -0.098f + k * 0.022f, -0.5055f, 0.0192f, -0.095f + k * 0.022f, -0.5045f, GM_DARK, 1, -0.0004f);
-    gKnurlA(v3(-0.022f, -0.02f, -0.484f), v3(0.022f, -0.02f, -0.484f), 0.0055f, 10, GM_PARK, true);
+    gKnurlA(v3(-0.022f, -0.02f, -0.484f), v3(0.022f, -0.02f, -0.484f), 0.0055f, 10, GM_GMET, true);
     // round receiver, recoil lug, scope bases
-    gLatheZ(0, BB, {-0.112f, -0.107f, 0.107f, 0.112f}, {0.0158f, 0.0172f, 0.0172f, 0.0158f}, 24, GM_PARK, true, true);
+    gLatheZ(0, BB, {-0.112f, -0.107f, 0.107f, 0.112f}, {0.0158f, 0.0172f, 0.0172f, 0.0158f}, 24, GM_GMET, true, true);
     gBox(0.0168f, BB - 0.003f, -0.032f, 0.0176f, BB + 0.012f, 0.036f, GM_DARK, 1, -0.0005f);   // loading / ejection port
-    gBox(-0.0175f, BB - 0.004f, 0.075f, 0.0175f, BB + 0.004f, 0.083f, GM_PARK);
-    gBox(-0.009f, BB + 0.015f, -0.1f, 0.009f, BB + 0.021f, -0.03f, GM_PARK); gBox(-0.009f, BB + 0.015f, 0.04f, 0.009f, BB + 0.021f, 0.1f, GM_PARK);
+    gBox(-0.0175f, BB - 0.004f, 0.075f, 0.0175f, BB + 0.004f, 0.083f, GM_GMET);
+    gBox(-0.009f, BB + 0.015f, -0.1f, 0.009f, BB + 0.021f, -0.03f, GM_GMET); gBox(-0.009f, BB + 0.015f, 0.04f, 0.009f, BB + 0.021f, 0.1f, GM_GMET);
     // heavy barrel, crown, hooded front sight
-    gLatheZ(0, BB, {0.107f, 0.125f, 0.2f, 0.45f, 0.69f, 0.735f}, {0.0148f, 0.0148f, 0.0142f, 0.0122f, 0.0106f, 0.0106f}, 22, GM_PARK, true, false);
+    gLatheZ(0, BB, {0.107f, 0.125f, 0.2f, 0.45f, 0.69f, 0.735f}, {0.0148f, 0.0148f, 0.0142f, 0.0122f, 0.0106f, 0.0106f}, 22, GM_GMET, true, false);
     gDisc(v3(0, BB, 0.7353f), v3(0, 0, 1), 0.0072f, 14, GM_SATIN, -0.0004f);
     gDisc(v3(0, BB, 0.7356f), v3(0, 0, 1), 0.0039f, 12, GM_DARK, -0.0008f);
-    gBox(-0.006f, BB + 0.009f, 0.695f, 0.006f, BB + 0.014f, 0.725f, GM_PARK);
-    gLatheZ(0, BB + 0.022f, {0.698f, 0.722f}, {0.0085f, 0.0085f}, 16, GM_PARK, false, false);
-    gBox(-0.0009f, BB + 0.014f, 0.708f, 0.0009f, BB + 0.0225f, 0.712f, GM_PARK);
+    gBox(-0.006f, BB + 0.009f, 0.695f, 0.006f, BB + 0.014f, 0.725f, GM_GMET);
+    gLatheZ(0, BB + 0.022f, {0.698f, 0.722f}, {0.0085f, 0.0085f}, 16, GM_GMET, false, false);
+    gBox(-0.0009f, BB + 0.014f, 0.708f, 0.0009f, BB + 0.0225f, 0.712f, GM_GMET);
     // hinged floorplate, trigger guard, trigger, sling studs
-    gBox(-0.0125f, -0.033f, -0.035f, 0.0125f, -0.0275f, 0.075f, GM_PARK);
-    gScrew(v3(0, -0.0333f, 0.068f), v3(0, -1, 0), 0.0028f, GM_PARK); gScrew(v3(0, -0.0333f, -0.078f), v3(0, -1, 0), 0.0028f, GM_PARK);
+    gBox(-0.0125f, -0.033f, -0.035f, 0.0125f, -0.0275f, 0.075f, GM_GMET);
+    gScrew(v3(0, -0.0333f, 0.068f), v3(0, -1, 0), 0.0028f, GM_GMET); gScrew(v3(0, -0.0333f, -0.078f), v3(0, -1, 0), 0.0028f, GM_GMET);
     { std::vector<V3> path = {v3(0, -0.028f, -0.025f), v3(0, -0.05f, -0.03f), v3(0, -0.058f, -0.045f), v3(0, -0.057f, -0.07f), v3(0, -0.048f, -0.083f), v3(0, -0.03f, -0.085f)};
-      gTube(path, 0.0065f, 0.0035f, GM_PARK, v3(0, -0.04f, -0.055f)); }
+      gTube(path, 0.0065f, 0.0035f, GM_GMET, v3(0, -0.04f, -0.055f)); }
     { std::vector<V3> path; for (int i = 0; i <= 6; i++) { float t = i / 6.0f; path.push_back(v3(0, -0.03f - 0.018f * t, -0.05f - 0.005f * sinf(PI * t * 0.9f))); }
       gTube(path, 0.0028f, 0.0026f, GM_SATIN, v3(0, -0.04f, -0.06f)); }
     for (int k = 0; k < 2; k++) { float z = k ? 0.3f : -0.38f, y = k ? -0.025f : -0.088f;
@@ -3035,7 +3052,7 @@ static void buildSW1917() {
 static void buildMarkings() {
     for (int sd = -1; sd <= 1; sd += 2) {
         GPc = &gp[GP_GLSLIDE]; gFlankDecal(sd * 0.01285f, sd, 0.004f, 0.070f, 0.0055f, 0.0150f, GM_NIT, T_GMARK, 0.0f, 0.0f, 14 * 6 / 128.0f, 0.25f, 4, 1);
-        GPc = &gp[GP_DESLIDE]; gFlankDecal(sd * 0.0159f, sd, -0.060f, -0.004f, 0.0040f, 0.0125f, GM_NIT, T_GMARK, 0.0f, 0.25f, 18 * 6 / 128.0f, 0.5f, 4, 1);
+        GPc = &gp[GP_DESLIDE]; gFlankDecal(sd * 0.0159f, sd, -0.060f, -0.004f, 0.0040f, 0.0125f, GM_STEEL, T_GMARK, 0.0f, 0.25f, 18 * 6 / 128.0f, 0.5f, 4, 1);
         GPc = &gp[GP_FRAME];   gFlankDecal(sd * 0.0090f, sd, 0.075f, 0.165f, -0.0040f, 0.0030f, GM_STEEL, T_GMARK, 0.0f, 0.5f, 19 * 6 / 128.0f, 0.75f, 5, 1);
         GPc = &gp[GP_M4];      gFlankDecal(sd * 0.01325f, sd, 0.026f, 0.088f, -0.0300f, -0.0180f, GM_PARK, T_GMARK, 0.0f, 0.75f, 20 * 6 / 128.0f, 1.0f, 4, 1);
     }
@@ -3133,9 +3150,44 @@ static void bakeAllGunAO() {
     bakeGunAO({GP_PT, GP_PTSLIDE, GP_PTMAG, GP_PTHAM, GP_PTTRIG}, 0.004f);
     bakeGunAO({GP_HANDR}, 0.006f); bakeGunAO({GP_HANDL}, 0.006f);
 }
+// ---------- extra detail for the older guns: rails, slots, grips, shades and engraved markings ----------
+static void buildUpgrades() {
+    // M4: free-float rail over the handguard, M-LOK slots, an angled foregrip and a tan QD end plate
+    { GPc = &gp[GP_M4]; const float BY = 0.065f;
+      gRail(-0.0105f, 0.0105f, 0.0935f, 0.121f, 0.296f, GM_PARK);
+      for (int sd = -1; sd <= 1; sd += 2) for (int k = 0; k < 6; k++) { float x = sd * 0.0277f, z = 0.142f + k * 0.0255f;
+          gBox(std::min(x, x + sd * 0.0006f), BY - 0.0095f, z, std::max(x, x + sd * 0.0006f), BY + 0.0095f, z + 0.016f, GM_DARK, 1, -0.0007f);
+          gBox(std::min(x, x + sd * 0.0006f), BY - 0.0085f, z + 0.002f, std::max(x, x + sd * 0.0006f), BY + 0.0085f, z + 0.014f, GM_SATIN, 1, -0.0004f); }
+      gBox(-0.0100f, BY - 0.0345f, 0.178f, 0.0100f, BY - 0.0245f, 0.236f, GM_PARK);
+      gCylA(v3(0, BY - 0.0345f, 0.206f), v3(0, BY - 0.104f, 0.196f), 0.0128f, 16, GM_FDE, true);
+      for (int k = 0; k < 5; k++) gCylA(v3(0, BY - 0.052f - k * 0.011f, 0.2016f - k * 0.0016f), v3(0, BY - 0.0545f - k * 0.011f, 0.2012f - k * 0.0016f), 0.0136f, 16, GM_DARK, false);   // finger grooves
+      gDisc(v3(0, BY - 0.104f, 0.196f), v3(0, -0.2f, -0.03f), 0.0128f, 16, GM_RUBBER, 0, -1, 0, 0.35f);
+      gScrew(v3(-0.0101f, BY - 0.0295f, 0.207f), v3(-1, 0, 0), 0.003f, GM_SATIN); gScrew(v3(0.0101f, BY - 0.0295f, 0.207f), v3(1, 0, 0), 0.003f, GM_SATIN);
+      // ambi safety lever on the right and a front takedown pin
+      gOBox(v3(0.0128f, 0.012f, -0.052f), v3(1, 0, 0), norm(v3(0, 1, 0.5f)), norm(v3(0, -0.5f, 1)), 0.0013f, 0.004f, 0.013f, GM_PARK); }
+    // sniper: sunshade, eye-cup, scope level, tan QD cups, sling studs
+    { GPc = &gp[GP_SN]; const float SY = 0.128f;
+      gLatheZ(0, SY, {0.312f, 0.318f, 0.395f, 0.399f}, {0.0305f, 0.0325f, 0.0325f, 0.0315f}, 32, GM_BLACK, false, false);
+      gLatheZ(0, SY, {0.318f, 0.396f}, {0.0300f, 0.0300f}, 32, GM_DARK, false, false);
+      gLatheZ(0, SY, {-0.1545f, -0.158f, -0.178f, -0.182f}, {0.0185f, 0.0215f, 0.0228f, 0.0205f}, 28, GM_RUBBER, false, true);
+      gCylA(v3(0.0215f, SY + 0.013f, 0.095f), v3(0.0215f, SY + 0.013f, 0.12f), 0.0036f, 10, GM_GLASS, true);   // level
+      gBox(0.0175f, SY + 0.008f, 0.09f, 0.0235f, SY + 0.0185f, 0.125f, GM_BLACK);
+      for (int sd = -1; sd <= 1; sd += 2) { gCylA(v3(sd * 0.031f, 0.025f, -0.22f), v3(sd * 0.037f, 0.025f, -0.22f), 0.0075f, 14, GM_SATIN, true);
+          gDisc(v3(sd * 0.0372f, 0.025f, -0.22f), v3((float)sd, 0, 0), 0.0045f, 12, GM_DARK, -0.0005f); }
+      GPc = &gp[GP_SN]; gFlankDecal(-0.0273f, -1, -0.065f, 0.055f, 0.0075f, 0.0263f, GM_CERA, T_GMARK2, 0.0f, 0.5f, 0.80f, 0.75f, 5, 1);
+      gFlankDecal(0.0273f, 1, -0.065f, 0.055f, 0.0075f, 0.0263f, GM_CERA, T_GMARK2, 0.0f, 0.5f, 0.80f, 0.75f, 5, 1); }
+    // M24: sunshade + eyecup + bubble level
+    { GPc = &gp[GP_M24]; const float SY = M24_SY;
+      gLatheZ(0, SY, {0.276f, 0.282f, 0.345f, 0.349f}, {0.0258f, 0.0275f, 0.0275f, 0.0265f}, 28, GM_BLACK, false, false);
+      gLatheZ(0, SY, {0.282f, 0.346f}, {0.0252f, 0.0252f}, 28, GM_DARK, false, false);
+      gLatheZ(0, SY, {-0.1928f, -0.196f, -0.215f, -0.218f}, {0.017f, 0.0195f, 0.0205f, 0.0185f}, 24, GM_RUBBER, false, true);
+      gBox(0.014f, SY + 0.004f, 0.045f, 0.021f, SY + 0.0145f, 0.075f, GM_BLACK); gCylA(v3(0.0212f, SY + 0.009f, 0.048f), v3(0.0212f, SY + 0.009f, 0.072f), 0.0032f, 10, GM_GLASS, true); }
+    // shotgun: engraved receiver marking
+    for (int sd = -1; sd <= 1; sd += 2) { GPc = &gp[GP_SG]; gFlankDecal(sd * 0.0177f, sd, -0.062f, -0.004f, 0.0055f, 0.0225f, GM_BLUE, T_GMARK2, 0.0f, 0.75f, 0.47f, 1.0f, 4, 1); }
+}
 static bool gLOD = false;
 static void buildWeapons() {
-    gQuadMax = 2; buildM4(); buildShotgun(); buildSniper(); buildHands(); buildGlock(); buildDeagle(); buildM24(); buildPT92(); buildSW1917(); buildMarkings(); gQuadMax = 6;
+    gQuadMax = 2; buildM4(); buildShotgun(); buildSniper(); buildHands(); buildGlock(); buildDeagle(); buildM24(); buildPT92(); buildSW1917(); buildMarkings(); buildUpgrades(); gQuadMax = 6;
     bakeAllGunAO();   // ray-traced ambient occlusion, once at load
     for (int i = 0; i < GP_COUNT; i++) {
         bool small = i <= GP_ROUND || (i >= GP_GLOCK && i <= GP_DEMAG) || (i >= GP_PT && i <= GP_SWROUND);
@@ -3320,7 +3372,10 @@ static const GMat GMATS[GM_COUNT] = {
     {{0.026f, 0.032f, 0.050f}, 0.55f, 1.0f, 0.95f, 120, true, {0, 0, 0}, 0.35f, 0.1f, 0.10f},   // deep polished bluing
     {{0.40f, 0.19f, 0.075f}, 0.95f, 0.45f, 0.55f, 30, false, {0, 0, 0}, 0.85f, 0, 1},          // smooth oiled walnut
     {{0.40f, 0.36f, 0.33f}, 0.35f, 0.75f, 1.05f, 48, true, {0, 0, 0}, 0.2f, 0.45f, 0.3f},     // case-hardened steel
-    {{0.13f, 0.15f, 0.095f}, 0.92f, 0.30f, 0.30f, 12, false, {0, 0, 0}, 0, 0, 1}};               // olive-drab stippled synthetic stock    // case-hardened steel
+    {{0.13f, 0.15f, 0.095f}, 0.92f, 0.30f, 0.30f, 12, false, {0, 0, 0}, 0, 0, 1},
+    {{0.60f, 0.48f, 0.30f}, 0.90f, 0.40f, 0.45f, 18, false, {0, 0, 0}, 0.12f, 0, 0.8f},        // flat dark earth polymer
+    {{0.58f, 0.48f, 0.34f}, 0.82f, 0.65f, 0.85f, 26, false, {0, 0, 0}, 0.22f, 0.12f, 0.55f},  // tan cerakote
+    {{0.34f, 0.35f, 0.38f}, 0.50f, 0.95f, 1.15f, 36, true, {0, 0, 0}, 0.0f, 0.35f, 0.40f}};   // bright gunmetal               // olive-drab stippled synthetic stock    // case-hardened steel
 
 // tone curve 1 - e^(-1.25c) from a table (same look, a lot cheaper per vertex)
 static float toneLUT[257]; static bool toneInit = false;
@@ -4137,8 +4192,10 @@ static void updateFarSounds(float dt) {
         i++;
     }
 }
-static const float MUZZLE_V[9] = {450, 910, 400, 880, 375, 790, 450, 380, 255};   // m/s
-static const float ZERO_D[9] = {25, 50, 20, 100, 15, 100, 25, 20, 23};          // sights zeroed at (m)
+static const float MUZZLE_V[9] = {450, 910, 400, 640, 375, 600, 450, 380, 255};   // m/s (the two rifles are game-tuned so the drop is visible)
+static const float ZERO_D[9] = {25, 50, 20, 50, 15, 50, 25, 20, 23};          // sights zeroed at (m)
+static const float BULLET_G[9] = {1, 1, 1, 2.5f, 1, 2.5f, 1, 1, 1};            // gravity multiplier: the sniper rifles drop like a heavy round
+static const float SLOWMO = 0.09f;                                              // sniper rounds are shown in bullet-time so you can watch them fly
 static float lastDrop = 0;
 static void hitTarget(int i, V3 p, V3 dir, float dmg, float dist) {
     RTarget& t = rtargets[i]; V3 c, n, up; rtFrame(t, c, n, up);
@@ -4287,35 +4344,54 @@ static void drawRange() {
         if (in.act == ACT_MOVER && moverMode) emitSprite(in.p + v3(0, 0, 0.02f), 0.035f * moverMode + 0.02f, T_GLOW, v3(0.3f, 1, 0.3f), 0.6f, 1, -0.05f);
     }
 }
+// ---- ballistic projectile: used instantly for most guns, flown in slow motion (visible, with gravity) for the sniper rifles ----
+struct Bullet { V3 p, vel, o; float tf, dmg, lift, g; int pen, hits, w, segs; bool bigFX; V3 tr[16]; int nt; float age; };
+static std::vector<Bullet> bullets;
+// advances one segment; returns true when the bullet is finished
+static bool bulletSeg(Bullet& b, float dt) {
+    const float g = b.g; V3 p0 = b.p;
+    V3 p1 = p0 + b.vel * dt + v3(0, -0.5f * g * dt * dt, 0); b.vel.y -= g * dt; b.tf += dt;
+    V3 sd = p1 - p0; float sl = len(sd); if (sl < 1e-5f) return false; sd = sd * (1 / sl);
+    Hit h = castRay(p0, sd, sl, true);
+    struct ZH { float t; int i; bool head; } zh[24]; int n = 0;
+    for (size_t i = 0; i < zombies.size() && n < 24; i++) { float t; bool hd; if (rayZombie(p0, sd, zombies[i], t, hd) && t < h.t) { zh[n].t = t; zh[n].i = (int)i; zh[n].head = hd; n++; } }
+    std::sort(zh, zh + n, [](const ZH& a, const ZH& c) { return a.t < c.t; });
+    for (int k = 0; k < n && b.hits < b.pen; k++) {
+        Zombie& z = zombies[zh[k].i]; V3 hp_ = p0 + sd * zh[k].t;
+        damageZombie(z, b.dmg * (zh[k].head ? 3.0f : 1.0f) * (b.hits ? 0.7f : 1.0f), zh[k].head, sd, hp_);
+        Hit hb = castRay(hp_ + sd * 0.25f, sd, 2.8f, false);
+        if (hb.kind == 1) addDecal(hb.p, hb.n, v3(1, 1, 1), 0.18f + frand() * 0.18f, T_BLOOD);
+        b.hits++;
+    }
+    if (b.hits >= b.pen && n) { b.p = p0 + sd * zh[n - 1].t; return true; }
+    if (h.kind) {
+        float tt = b.tf - dt + h.t / len(b.vel); lastDrop = 0.5f * g * tt * tt - b.lift * tt;
+        float dist = len(h.p - b.o);
+        if (h.kind == 4) hitTarget(h.idx, h.p, sd, b.dmg, dist);
+        else if (h.kind == 5) hitCan(h.idx, sd, b.dmg);
+        else impactFX(h, sd, b.bigFX);
+        b.p = h.p; return true;
+    }
+    b.p = p1; return false;
+}
 static void shootRay(V3 o, V3 dir, float dmg, int pen, bool bigFX) {
     // a real bullet: muzzle velocity, gravity and the sight's zero
-    const float g = 9.8f; float v0 = MUZZLE_V[curW], lift = 0.5f * g * ZERO_D[curW] / v0;
-    V3 vel = dir * v0 + v3(0, lift, 0), p0 = o; float tf = 0; int hits = 0;
-    for (int seg = 0; seg < 16; seg++) {
-        float dt = 11.0f / v0;
-        V3 p1 = p0 + vel * dt + v3(0, -0.5f * g * dt * dt, 0); vel.y -= g * dt; tf += dt;
-        V3 sd = p1 - p0; float sl = len(sd); sd = sd * (1 / sl);
-        Hit h = castRay(p0, sd, sl, true);
-        struct ZH { float t; int i; bool head; } zh[24]; int n = 0;
-        for (size_t i = 0; i < zombies.size() && n < 24; i++) { float t; bool hd; if (rayZombie(p0, sd, zombies[i], t, hd) && t < h.t) { zh[n].t = t; zh[n].i = (int)i; zh[n].head = hd; n++; } }
-        std::sort(zh, zh + n, [](const ZH& a, const ZH& b) { return a.t < b.t; });
-        for (int k = 0; k < n && hits < pen; k++) {
-            Zombie& z = zombies[zh[k].i]; V3 hp_ = p0 + sd * zh[k].t;
-            damageZombie(z, dmg * (zh[k].head ? 3.0f : 1.0f) * (hits ? 0.7f : 1.0f), zh[k].head, sd, hp_);
-            Hit hb = castRay(hp_ + sd * 0.25f, sd, 2.8f, false);
-            if (hb.kind == 1) addDecal(hb.p, hb.n, v3(1, 1, 1), 0.18f + frand() * 0.18f, T_BLOOD);
-            hits++;
+    float v0 = MUZZLE_V[curW], g = 9.8f * BULLET_G[curW], lift = 0.5f * g * ZERO_D[curW] / v0;
+    Bullet b; memset(&b, 0, sizeof b);
+    b.o = o; b.p = o; b.vel = dir * v0 + v3(0, lift, 0); b.dmg = dmg; b.pen = pen; b.bigFX = bigFX; b.w = curW; b.lift = lift; b.g = g;
+    if (isScoped(curW)) { b.tr[0] = o; b.nt = 1; bullets.push_back(b); return; }   // flown frame by frame, in slow motion
+    for (int seg = 0; seg < 16; seg++) if (bulletSeg(b, 11.0f / v0)) return;
+}
+static void updateBullets(float dt) {
+    for (size_t i = 0; i < bullets.size();) {
+        Bullet& b = bullets[i]; float budget = dt * SLOWMO; bool done = false;
+        while (budget > 0 && !done) {
+            float sp = std::max(len(b.vel), 1.0f), seg = std::min(budget, 1.2f / sp);
+            done = bulletSeg(b, seg); budget -= seg; b.age += seg;
+            if (b.nt == 0 || len(b.p - b.tr[(b.nt - 1) & 15]) > 0.9f) { b.tr[b.nt & 15] = b.p; b.nt++; }
+            if (++b.segs > 900 || b.age > 0.6f || b.p.y < -0.5f) done = true;
         }
-        if (hits >= pen && n) return;
-        if (h.kind) {
-            float tt = tf - dt + h.t / v0; lastDrop = 0.5f * g * tt * tt - lift * tt;
-            float dist = len(h.p - o);
-            if (h.kind == 4) hitTarget(h.idx, h.p, sd, dmg, dist);
-            else if (h.kind == 5) hitCan(h.idx, sd, dmg);
-            else impactFX(h, sd, bigFX);
-            return;
-        }
-        p0 = p1;
+        if (done) bullets.erase(bullets.begin() + i); else i++;
     }
 }
 
@@ -5283,6 +5359,18 @@ static void drawWorld() {
         else if (q.type == 3) emitSprite(q.p, q.size, T_GLOW, v3(0.4f, 0.02f, 0.02f), 0.9f, 0, -0.03f, q.rot);
         else emitSprite(q.p, q.size, T_WHITE, q.col, 1, 0, -0.03f, q.rot);
     }
+    for (const Bullet& bl : bullets) {   // the visible round: a hot tip and a fading tracer that follows its arc
+        int cnt = std::min(bl.nt, 16); V3 prev = bl.p;
+        for (int k = 0; k <= cnt; k++) {
+            V3 pt = k == 0 ? bl.p : bl.tr[(bl.nt - k) & 15]; float fade = 1.0f - (float)k / (cnt + 1);
+            for (int m = 0; m < (k ? 3 : 1); m++) {
+                V3 q = k ? prev + (pt - prev) * ((m + 1) / 3.0f) : pt; float d = std::max(len(q - camPos), 0.5f);
+                float sz = (0.012f + d * 0.0035f) * (k ? 0.55f + 0.45f * fade : 1.6f);
+                emitSprite(q, sz, T_GLOW, v3(1.0f, 0.75f + 0.2f * fade, 0.35f + 0.5f * fade * fade) * (0.6f + fade), 0.35f + 0.65f * fade * fade, 1, -0.06f);
+            }
+            prev = pt;
+        }
+    }
     if (len(campfire - camPos) < 45 && sphereVis(campfire, 1.5f, 1e9f)) {   // flames
         float fl = campLight >= 0 ? lights[campLight].flick : 1;
         for (int k = 0; k < 5; k++) {
@@ -5607,7 +5695,7 @@ int main(int argc, char* argv[]) {
 
         // ---------- UPDATE ----------
         DTU0
-        updateLights(dt);
+        updateLights(dt); updateBullets(dt);
         updateDoors(dt);
         updateGun(dt, lookDX, lookDY);
         updateZombies(dt);
