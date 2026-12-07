@@ -176,6 +176,9 @@ static SDL_Renderer* ren = nullptr;
 static SDL_Texture* atlas = nullptr;
 static SDL_Texture* vignetteTex = nullptr;
 static SDL_Texture* grainTex = nullptr;
+static SDL_Texture *mbScene = nullptr, *mbAcc = nullptr;   // motion blur: the scene is drawn to a texture and blended into a running accumulation
+static bool mbOK = false, mbTried = false, mbAccValid = false;
+static float mbAmt = 0, mbKick = 0, prevPitchMB = 0;
 static int W = 1280, H = 720;
 static float FOC = 600;  // focal length in pixels
 
@@ -4557,7 +4560,7 @@ static void fireWeapon() {
     play(D.snd, curW == W_M4 ? 0.75f + frand() * 0.1f : (is9mm(curW) ? 0.7f + frand() * 0.1f : 1.0f));
     gun.recoilP.v += D.kickP * (1 - 0.45f * a) * (0.85f + frand() * 0.3f);
     gun.recoilZ.v += D.kickZ; gun.roll.v += frand2() * D.kickRoll; gun.recoilX.v += frand2() * D.kickP * 0.25f;
-    camPitchV += D.camKick * (1 - 0.3f * a); shake = std::max(shake, curW == W_SN ? 0.5f : (curW == W_SG || curW == W_DE || curW == W_M24 ? 0.35f : 0.12f));
+    camPitchV += D.camKick * (1 - 0.3f * a); shake = std::max(shake, curW == W_SN ? 0.5f : (curW == W_SG || curW == W_DE || curW == W_M24 ? 0.4f : 0.24f)); mbKick = std::max(mbKick, curW == W_M4 || is9mm(curW) ? 0.16f : 0.34f);
     lookPitchKick += D.climb * (0.8f + frand() * 0.4f); lookYawKick += frand2() * D.climb * 0.45f;
     gun.flash = 1; gun.flashRot = frand() * 6.28f; muzzleT = (curW == W_M4 || is9mm(curW)) ? 0.7f : 1.2f;
     float sp = lerpf(D.spreadHip, D.spreadAds, a) * (1 + moveAmt * 0.8f);
@@ -4775,12 +4778,13 @@ static GunPose computePose() {
     P.yaw += (gun.swayX.x + gun.recoilX.x * 0.02f) * notIns * adsK; P.pitch += gun.swayY.x * notIns * adsK;
     P.pos.x += gun.swayX.x * 0.06f * notIns * adsK; P.pos.y += gun.swayY.x * 0.05f * notIns * adsK;
     P.pitch += gun.recoilP.x * (isHandgun(curW) ? 1.0f : 0.6f); P.pos.z -= gun.recoilZ.x * 0.06f; P.pos.y += gun.recoilZ.x * 0.012f; P.roll += gun.roll.x;
+    { float fl = gun.flash * notIns * (1 - a * 0.4f); P.roll += sinf(tNow * 93) * 0.014f * fl; P.pitch += sinf(tNow * 71 + 1) * 0.008f * fl; P.pos.x += sinf(tNow * 83) * 0.0022f * fl; P.pos.y += sinf(tNow * 67) * 0.0018f * fl; }   // the gun rattles in the hands while it fires
     P.pos.x += sinf(bobPh) * 0.009f * moveAmt * notIns * adsK; P.pos.y -= fabsf(cosf(bobPh)) * 0.011f * moveAmt * notIns * adsK;
     P.roll += sinf(bobPh) * 0.02f * moveAmt * notIns * adsK;
     P.pitch += (sinf(tNow * 1.3f) * 0.006f + sinf(tNow * 0.7f) * 0.004f) * adsK;
     P.yaw += sinf(tNow * 0.9f) * 0.004f * adsK;
     P.pitch -= gun.lower.x * 0.55f * notIns; P.pos.y -= gun.lower.x * 0.035f; P.pos.z -= gun.lower.x * 0.06f;
-    P.pitch -= gun.swap.x * 1.1f; P.pos.y -= gun.swap.x * 0.22f; P.pos.x += gun.swap.x * 0.05f;
+    P.pitch -= gun.swap.x * 1.1f; P.pos.y -= gun.swap.x * 0.22f; P.pos.x -= gun.swap.x * 0.09f; P.yaw -= gun.swap.x * 0.5f; P.roll -= gun.swap.x * 0.65f;   // whips in diagonally from low left
     { float sp = gun.sprint.x * notIns;   // running: gun dropped to low ready and bouncing with the stride
       if (isHandgun(curW)) { P.pitch -= 0.62f * sp; P.roll += 0.4f * sp; P.yaw += 0.18f * sp; P.pos = P.pos + v3(-0.025f, -0.075f, -0.06f) * sp; }
       else { P.yaw += 0.8f * sp; P.pitch -= 0.3f * sp; P.roll += 0.55f * sp; P.pos = P.pos + v3(-0.06f, -0.05f, -0.07f) * sp; }
@@ -5579,6 +5583,7 @@ int main(int argc, char* argv[]) {
         SDL_Event e;
         while (SDL_PollEvent(&e)) {
             if (e.type == SDL_QUIT) running = false;
+            else if (e.type == SDL_RENDER_TARGETS_RESET || e.type == SDL_RENDER_DEVICE_RESET) mbAccValid = false;
             else if (e.type == SDL_KEYDOWN || e.type == SDL_KEYUP) {
                 bool dn = e.type == SDL_KEYDOWN; SDL_Keycode k = e.key.keysym.sym;
                 if (k == SDLK_AC_BACK || k == SDLK_ESCAPE) running = false;
@@ -5642,6 +5647,7 @@ int main(int argc, char* argv[]) {
         float ease = 1 - expf(-dt * 26);   // smooth, fluid aim
         yaw += (yawT - yaw) * ease; pitch += (pitchT - pitch) * ease;
         float turnRate = (yaw - prevYaw) / std::max(dt, 1e-3f);
+        float pitchRate = (pitch - prevPitchMB) / std::max(dt, 1e-3f); prevPitchMB = pitch;
 
         // ---------- MOVE (with acceleration, so it feels weighty) ----------
         float mx = 0, mz = 0;
@@ -5730,6 +5736,18 @@ int main(int argc, char* argv[]) {
         }
 
         // ---------- DRAW ----------
+        if (!mbTried) { mbTried = true;
+            mbScene = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_TARGET, W, H);
+            mbAcc = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_TARGET, W, H);
+            mbOK = mbScene && mbAcc && SDL_SetRenderTarget(ren, NULL) == 0;
+            if (mbOK) { SDL_SetTextureBlendMode(mbScene, SDL_BLENDMODE_BLEND); SDL_SetTextureBlendMode(mbAcc, SDL_BLENDMODE_NONE); } }
+        {   // how smeared the picture is: fast turns, whipping the gun up or away, and every shot
+            float swapMB = fabsf(gun.swap.v) * 0.05f + fabsf(gun.lower.v) * 0.03f + fabsf(gun.ads.v) * 0.035f + (gun.act == 3 ? 0.25f : 0.0f);
+            float tgt = clampf(fabsf(turnRate) * 0.075f + fabsf(pitchRate) * 0.09f + swapMB + mbKick, 0, 0.68f);
+            mbKick = std::max(0.0f, mbKick - dt * 5.0f);
+            mbAmt = std::max(tgt, mbAmt * expf(-dt * 14)); }
+        bool mbOn = mbOK && !dead;
+        if (mbOn) SDL_SetRenderTarget(ren, mbScene);
         SDL_SetRenderDrawColor(ren, 2, 2, 4, 255);
         SDL_RenderClear(ren);
         gFrameNo++;
@@ -5752,7 +5770,7 @@ int main(int argc, char* argv[]) {
                 flushList(LG);
             }
         }
-        if (gun.flash > 0) { SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_ADD); SDL_SetRenderDrawColor(ren, 255, 170, 90, (Uint8)(gun.flash * 55 * WD[curW].flashSize)); SDL_RenderFillRect(ren, NULL); }
+        if (gun.flash > 0) { SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_ADD); SDL_SetRenderDrawColor(ren, 255, 190, 120, (Uint8)(gun.flash * 95 * WD[curW].flashSize)); SDL_RenderFillRect(ren, NULL); }
         if (scoped) {   // scope picture: black tube, reticle, lens shading
             float cx = W * 0.5f, cy = H * 0.5f, R0 = H * 0.46f, big = sqrtf((float)W * W + (float)H * H);
             ringCircle(cx, cy, big, big - R0, 0, 0, 0, 255, 96);
@@ -5762,6 +5780,16 @@ int main(int argc, char* argv[]) {
             fillRect(cx - 3, cy + R0 * 0.45f, 6, R0 * 0.55f, 0, 0, 0, 255);
             for (int k = 1; k <= 5; k++) { float o = k * R0 * 0.08f; fillRect(cx + o - 2, cy - 2, 4, 4, 0, 0, 0, 255); fillRect(cx - o - 2, cy - 2, 4, 4, 0, 0, 0, 255); fillRect(cx - 2, cy + o - 2, 4, 4, 0, 0, 0, 255); fillRect(cx - 2, cy - o - 2, 4, 4, 0, 0, 0, 255); }
             fillCircle(cx, cy, 2.5f, 255, 30, 20, 255);
+        }
+        if (mbOn) {   // resolve: blend this frame into the running accumulation, then put the result on screen
+            if (mbAmt > 0.03f && mbAccValid) {
+                SDL_SetRenderTarget(ren, mbAcc); SDL_SetTextureAlphaMod(mbScene, (Uint8)(255 * (1.0f - mbAmt))); SDL_RenderCopy(ren, mbScene, NULL, NULL); SDL_SetTextureAlphaMod(mbScene, 255);
+                SDL_SetRenderTarget(ren, NULL); SDL_RenderCopy(ren, mbAcc, NULL, NULL);
+            } else {
+                SDL_SetRenderTarget(ren, NULL); SDL_RenderCopy(ren, mbScene, NULL, NULL);
+                if (mbAmt > 0.01f) { SDL_SetRenderTarget(ren, mbAcc); SDL_SetTextureBlendMode(mbScene, SDL_BLENDMODE_NONE); SDL_RenderCopy(ren, mbScene, NULL, NULL); SDL_SetTextureBlendMode(mbScene, SDL_BLENDMODE_BLEND); SDL_SetRenderTarget(ren, NULL); mbAccValid = true; }
+                else mbAccValid = false;
+            }
         }
         SDL_RenderCopy(ren, vignetteTex, NULL, NULL);
         if (hurtFlash > 0 || hp < 60) {
