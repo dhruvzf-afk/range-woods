@@ -1296,6 +1296,23 @@ static void gableHouse(float x0, float z0, float x1, float z1, float h, float rh
     addTriRaw(v3(x0, B + h, z0), v3(x0, B + h, z1), v3(x0, B + h + rh, zm), v3(-1, 0, 0), wm, 0.1f, 0.9f, 0.9f, 0.9f, 0.5f, 0.05f);
     addTriRaw(v3(x1, B + h, z1), v3(x1, B + h, z0), v3(x1, B + h + rh, zm), v3(1, 0, 0), wm, 0.1f, 0.9f, 0.9f, 0.9f, 0.5f, 0.05f);
     addBox(x1 - 1.4f, h, z0 + 0.6f, x1 - 0.8f, h + rh + 0.9f, z0 + 1.2f, mk(T_BRICK, 0.5f, 0.42f, 0.38f, 1.5f), F_SOLID);   // chimney
+    {   // trim so the walls have relief
+        Mat trim = mk(T_DWOOD, 0.34f, 0.26f, 0.2f, 1.5f), glass = mk(T_WHITE, 0.03f, 0.04f, 0.06f, -1), pl = mk(T_BRICK, 0.4f, 0.38f, 0.36f, 1.5f);
+        float q = 0.12f;
+        addBox(x0 - q, 0, z0 - q, x1 + q, 0.55f, z0, pl, 0); addBox(x0 - q, 0, z1, x1 + q, 0.55f, z1 + q, pl, 0); addBox(x0 - q, 0, z0, x0, 0.55f, z1, pl, 0); addBox(x1, 0, z0, x1 + q, 0.55f, z1, pl, 0);
+        for (int i = 0; i < 4; i++) { float px = (i & 1) ? x1 - 0.1f : x0 - 0.2f, pz = (i & 2) ? z1 - 0.1f : z0 - 0.2f; addBox(px, 0, pz, px + 0.3f, h, pz + 0.3f, trim, 0); }
+        addBox(x0 - q, h - 0.3f, z0 - q, x1 + q, h, z1 + q, trim, 0);
+        auto win = [&](float a0, float a1, float y0, float y1, bool front) {
+            float zf = front ? z1 : z0, d = front ? 1.0f : -1.0f, zz = front ? zf - t * 0.4f : zf + t * 0.4f;
+            addBox(a0 + 0.02f, y0, std::min(zz, zz + d * 0.04f), a1 - 0.02f, y1, std::max(zz, zz + d * 0.04f), glass, 0);
+            float o0 = front ? zf : zf - 0.1f, o1 = front ? zf + 0.1f : zf;
+            addBox(a0 - 0.12f, y0 - 0.12f, o0, a1 + 0.12f, y0, o1, trim, 0); addBox(a0 - 0.12f, y1, o0, a1 + 0.12f, y1 + 0.12f, o1, trim, 0);
+            addBox(a0 - 0.12f, y0, o0, a0, y1, o1, trim, 0); addBox(a1, y0, o0, a1 + 0.12f, y1, o1, trim, 0); addBox((a0 + a1) * 0.5f - 0.03f, y0, o0, (a0 + a1) * 0.5f + 0.03f, y1, o1, trim, 0); };
+        if (wide) { win(x0 + 1.5f, x0 + 2.7f, 1.0f, 2.1f, true); win(x1 - 2.7f, x1 - 1.5f, 1.0f, 2.1f, true); }
+        win(xc - 0.6f, xc + 0.6f, 1.0f, 2.1f, false);
+        addBox(xc - doorW * 0.5f + 0.05f, 0, z1 - t * 0.5f, xc + doorW * 0.5f - 0.05f, doorH - 0.05f, z1 - t * 0.5f + 0.06f, mk(T_DWOOD, 0.42f, 0.3f, 0.2f, 1.0f), 0);
+        addBox(xc - doorW * 0.5f - 0.14f, 0, z1, xc - doorW * 0.5f, doorH + 0.12f, z1 + 0.1f, trim, 0); addBox(xc + doorW * 0.5f, 0, z1, xc + doorW * 0.5f + 0.14f, doorH + 0.12f, z1 + 0.1f, trim, 0); addBox(xc - doorW * 0.5f - 0.14f, doorH, z1, xc + doorW * 0.5f + 0.14f, doorH + 0.12f, z1 + 0.1f, trim, 0);
+    }
 }
 static void buildCastle(const Site& S, int var) {
     g_baseY = S.h; const int FL = F_COL | F_OCC | F_SOLID | F_AO;
@@ -1317,11 +1334,33 @@ static void buildCastle(const Site& S, int var) {
     }
     addBox(cx - HS, H, cz + HS - T * 0.5f, cx + HS, H + 0.8f, cz + HS - T * 0.5f + 0.35f, stoneD, 0);
     g_cell = 3.0f;
+    // wall relief: sloped plinth, pilasters, string course (so walls have depth, not a flat picture)
+    g_cell = 2.0f;
+    for (int side = 0; side < 4; side++) {
+        for (float u = -HS + 4; u <= HS - 3; u += 6.0f) {
+            if (side == 0 && fabsf(u + 0.6f) < 8.5f) continue;
+            float a = cx + u, b = cz + u;
+            if (side == 0) addBox(a, 0, cz - HS - T * 0.5f - 0.9f, a + 1.3f, H - 0.2f, cz - HS - T * 0.5f, stoneD, F_SOLID);
+            if (side == 1) addBox(a, 0, cz + HS + T * 0.5f, a + 1.3f, H - 0.2f, cz + HS + T * 0.5f + 0.9f, stoneD, F_SOLID);
+            if (side == 2) addBox(cx - HS - T * 0.5f - 0.9f, 0, b, cx - HS - T * 0.5f, H - 0.2f, b + 1.3f, stoneD, F_SOLID);
+            if (side == 3) addBox(cx + HS + T * 0.5f, 0, b, cx + HS + T * 0.5f + 0.9f, H - 0.2f, b + 1.3f, stoneD, F_SOLID);
+        }
+    }
+    addBox(cx - HS - T * 0.5f - 0.7f, -3, cz + HS + T * 0.5f, cx + HS + T * 0.5f + 0.7f, 1.8f, cz + HS + T * 0.5f + 0.7f, stoneD, F_SOLID);
+    addBox(cx - HS - T * 0.5f - 0.7f, -3, cz - HS - T * 0.5f - 0.7f, cx - HS - 6, 1.8f, cz - HS - T * 0.5f, stoneD, F_SOLID);
+    addBox(cx + HS + 6, -3, cz - HS - T * 0.5f - 0.7f, cx + HS + T * 0.5f + 0.7f, 1.8f, cz - HS - T * 0.5f, stoneD, F_SOLID);
+    addBox(cx - HS - T * 0.5f - 0.7f, -3, cz - HS, cx - HS - T * 0.5f, 1.8f, cz + HS, stoneD, F_SOLID);
+    addBox(cx + HS + T * 0.5f, -3, cz - HS, cx + HS + T * 0.5f + 0.7f, 1.8f, cz + HS, stoneD, F_SOLID);
+    addBox(cx - HS, H - 1.4f, cz + HS + T * 0.5f, cx + HS, H - 0.9f, cz + HS + T * 0.5f + 0.4f, stoneD, 0);
+    addBox(cx - HS - T * 0.5f - 0.4f, H - 1.4f, cz - HS, cx - HS - T * 0.5f, H - 0.9f, cz + HS, stoneD, 0);
+    addBox(cx + HS + T * 0.5f, H - 1.4f, cz - HS, cx + HS + T * 0.5f + 0.4f, H - 0.9f, cz + HS, stoneD, 0);
+    g_cell = 3.0f;
     // four round corner towers with machicolations, conical roofs and flags
     for (int i = 0; i < 4; i++) {
         float tx = cx + ((i & 1) ? HS : -HS), tz = cz + ((i & 2) ? HS : -HS), TH = 19 + (i == 3 ? var : 0);
         addCylY(tx, tz, 6.4f, -4, TH, 20, stone, true, false); { Box b = {tx - 5.8f, 0, tz - 5.8f, tx + 5.8f, TH, tz + 5.8f, FL}; boxes.push_back(b); }
         addCylY(tx, tz, 7.3f, TH, TH + 1.5f, 20, stoneD, true, false);
+        addCylY(tx, tz, 6.9f, 0, 2.2f, 20, stoneD, true, false); addCylY(tx, tz, 6.7f, TH * 0.5f, TH * 0.5f + 0.7f, 20, stoneD, true, false);
         for (int k = 0; k < 14; k++) { float a = 2 * PI * k / 14; addBox(tx + cosf(a) * 6.9f - 0.5f, TH + 1.5f, tz + sinf(a) * 6.9f - 0.5f, tx + cosf(a) * 6.9f + 0.5f, TH + 2.5f, tz + sinf(a) * 6.9f + 0.5f, stoneD, F_OCC); }
         coneRoof(tx, tz, 6.6f, TH + 1.5f, 11.0f, 20, roof);
         addBox(tx - 0.1f, TH + 12, tz - 0.1f, tx + 0.1f, TH + 18.5f, tz + 0.1f, iron, 0);
@@ -1344,6 +1383,8 @@ static void buildCastle(const Site& S, int var) {
     float kx = cx, kz = cz + 8, KH = 26 + var * 2; g_cell = 3.0f;
     addBox(kx - 12, -3, kz - 12, kx + 12, KH, kz + 12, stone, FL);
     addBox(kx - 12.6f, KH, kz - 12.6f, kx + 12.6f, KH + 1.2f, kz + 12.6f, stoneD, F_OCC | F_SOLID);
+    addBox(kx - 12.7f, 0, kz - 12.7f, kx + 12.7f, 2.0f, kz + 12.7f, stoneD, F_SOLID); addBox(kx - 12.5f, 9.5f, kz - 12.5f, kx + 12.5f, 10.1f, kz + 12.5f, stoneD, 0); addBox(kx - 12.5f, 18.5f, kz - 12.5f, kx + 12.5f, 19.1f, kz + 12.5f, stoneD, 0);
+    for (int s3 = 0; s3 < 8; s3++) { float u = -9 + (s3 % 4) * 6.0f; if (s3 < 4) { addBox(kx + u, 0, kz + 12, kx + u + 1.0f, KH - 1, kz + 12.9f, stoneD, F_SOLID); } else { addBox(kx - 12.9f, 0, kz + u, kx - 12, KH - 1, kz + u + 1.0f, stoneD, F_SOLID); } }
     g_cell = 2.0f;
     for (float u = -11; u < 11; u += 3.0f) {
         addBox(kx + u, KH + 1.2f, kz - 12.6f, kx + u + 1.6f, KH + 2.8f, kz - 12.6f + 0.9f, stoneD, F_OCC); addBox(kx + u, KH + 1.2f, kz + 12.6f - 0.9f, kx + u + 1.6f, KH + 2.8f, kz + 12.6f, stoneD, F_OCC);
@@ -1775,6 +1816,19 @@ static void bakeLighting() {
             float k = w.lw[j] * (L.type == 0 ? 0.975f : 0.8f); w.sr += L.col.x * k; w.sg += L.col.y * k; w.sb += L.col.z * k;
         }
         w.fogk = fogDens(p.x, p.z);
+        for (const Site& S : sites) {
+            float dx = p.x - S.x, dz = p.z - S.z, R = S.r + 14; if (dx * dx + dz * dz > R * R) continue;
+            float hh = clampf((p.y - S.h) / 22.0f, 0, 1);
+            float wrap = std::max(0.0f, n.x * MOONDIR.x + n.z * MOONDIR.z) ;          // sun side, even when the sun itself is blocked
+            float away = std::max(0.0f, -(n.x * MOONDIR.x + n.z * MOONDIR.z));
+            float up = std::max(0.0f, n.y);
+            float nz = 0.86f + 0.28f * hash2((int)floorf(p.x * 0.6f), (int)floorf(p.y * 0.6f) + 7 * (int)floorf(p.z * 0.6f), 4141);
+            float ao2 = (0.62f + 0.38f * smooth(0.0f, 4.0f, p.y - S.h)) * (0.8f + 0.2f * hh);
+            float south = std::max(0.0f, -n.z), west = std::max(0.0f, -n.x), north = std::max(0.0f, n.z);
+            float sr = 0.30f + 1.1f * wrap + 0.55f * south + 0.18f * west + 0.45f * up, sg = 0.20f + 0.55f * wrap + 0.30f * south + 0.16f * west + 0.42f * up, sb = 0.24f + 0.25f * wrap + 0.22f * south + 0.42f * west + 0.20f * north + 0.50f * up;
+            w.sr = (w.sr + sr * 1.15f) * nz * ao2; w.sg = (w.sg + sg * 1.15f) * nz * ao2; w.sb = (w.sb + sb * 1.15f) * nz * ao2;
+            break;
+        }
     }
 }
 
@@ -3974,7 +4028,7 @@ static void spawnHerd(float minD, float maxD) {
         V3 c = v3(player.x + sinf(a) * d, 0, player.z + cosf(a) * d);
         if (c.x < MX0 + 14 || c.x > MX1 - 14 || c.z < MZ0 + 14 || c.z > MZ1 - 14 || !inForest(c)) continue;
         float heading = atan2f(player.x - c.x, player.z - c.z); V3 fw = v3(sinf(heading), 0, cosf(heading)), rt = v3(fw.z, 0, -fw.x);
-        int n = 22 + (int)(frand() * 9); float hs = 1.05f + frand() * 0.45f;
+        int n = 9 + (int)(frand() * 3); float hs = 1.05f + frand() * 0.45f;
         for (int i = 0; i < n; i++) {
             int row = i / 6, col = i % 6;
             V3 p = c + rt * ((col - 2.5f) * 1.9f + frand2() * 0.5f) - fw * (row * 2.0f + frand2() * 0.5f);
@@ -4177,7 +4231,7 @@ static void updateZombies(float dt) {
     }
     if (hordeActive()) {
         herdT -= dt;
-        if (herdT <= 0 && alive < 90) { spawnHerd(85, 130); herdT = hordeOn ? 9.0f + frand() * 6.0f : 26.0f + frand() * 16.0f; }
+        if (herdT <= 0 && alive < 12) { spawnHerd(85, 130); herdT = hordeOn ? 14.0f + frand() * 8.0f : 28.0f + frand() * 16.0f; }
         if (hordeOn) {   // the HORDE button also trickles single ones in close
             hordeT -= dt;
             if (hordeT <= 0 && alive < MAX_ZOMBIES + 18) { if (spawnZombie()) hordeT = 2.0f + frand() * 3.0f; else hordeT = 1; }
@@ -5970,7 +6024,7 @@ static void resetGame() {
     while (pickups.size() > basePickups) pickups.pop_back();
     for (Pickup& p : pickups) { p.taken = false; p.p = p.home; p.v = v3(0, 0, 0); p.yaw = p.homeYaw; p.yawv = 0; if (p.type < 10) p.amount = AMMO_BOX[p.type]; }
     navPX = navPZ = -1;
-    spawnHerd(95, 125); spawnHerd(110, 150);
+    spawnHerd(100, 130);
     showMsg("GUNS ON THE TABLE BEHIND YOU. THE FIELD IS NOT SAFE AT SUNSET.");
 }
 
