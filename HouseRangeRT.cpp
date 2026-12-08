@@ -60,11 +60,12 @@ static const float STAMINA_SECS  = 7.0f;   // how long you can sprint
 static const float LOOK_SENS     = 2.8f;   // radians per full-width swipe
 static const float INSPECT_SENS  = 5.0f;
 static const int   START_RESERVE = 6;
-static const float AMBIENT       = 0.055f; // sky light in the shadows (how dark the dark is)
-static const float MOON          = 0.300f; // moonlight strength
-static const float FOG_RANGE     = 0.00018f;// haze over the open range
+static const float AMBIENT       = 0.5f;   // sky light in the shadows (how dark the dark is)
+static const float MOON          = 2.3f;  // moonlight strength
+static const float FOG_RANGE     = 0.000085f;// haze over the open range
 static const float FOG_FOREST    = 0.0030f;// thick mist between the trees
 static const bool  FILM_GRAIN    = true;
+static const bool  FOREST_ON    = false;
 static const bool  ZOMBIES       = true;   // zombies in the forest
 static const int   MAX_ZOMBIES   = 8;      // most alive at once
 static const int   TREE_COUNT    = 950;    // pines in the forest (fewer = faster)
@@ -628,17 +629,26 @@ static void buildAtlas() {
         PUT(T_GLEATHER, x, y, c, c, c); }
 
     // ---- outdoors ----
-    TL { UV; float n = vnoise(u * 6, v * 6, 6, 6, 501) * 0.5f + vnoise(u * 24, v * 24, 24, 24, 502) * 0.3f + hash2(x, y, 503) * 0.2f;
-        float r = 0.20f + 0.10f * n, g = 0.17f + 0.08f * n, b = 0.11f + 0.05f * n;
-        float nd = vnoise(u * 40, v * 10, 40, 10, 504); if (nd > 0.72f) { r *= 1.5f; g *= 1.3f; b *= 1.0f; }      // pine needles
-        float lf = vnoise(u * 12, v * 12, 12, 12, 505); if (lf > 0.75f) { r = 0.30f; g = 0.20f; b = 0.10f; }    // dead leaves
-        float moss = vnoise(u * 3, v * 3, 3, 3, 506); if (moss > 0.62f) { r *= 0.8f; g *= 1.15f; b *= 0.85f; }
-        PUT(T_FOREST, x, y, r, g, b); }
-    TL { UV; float n = vnoise(u * 8, v * 8, 8, 8, 511) * 0.4f + hash2(x, y, 512) * 0.35f + vnoise(u * 32, v * 32, 32, 32, 513) * 0.25f;
-        float blade = fabsf(sinf((u + vnoise(u * 4, v * 4, 4, 4, 514) * 0.2f) * 120)) > 0.85f ? 1.15f : 1.0f;
-        float dryp = vnoise(u * 3, v * 3, 3, 3, 515);
-        float r = (0.20f + 0.12f * n) * blade, g = (0.28f + 0.14f * n) * blade, b = (0.12f + 0.06f * n) * blade;
-        if (dryp > 0.62f) { r *= 1.35f; g *= 1.1f; }
+    { // grass tuft: curved blades fanning out of the ground, dark at the root, pale at the tip (alpha cut-out)
+        static float bx[34], bh[34], bl[34], bw[34], bc[34];
+        for (int k = 0; k < 34; k++) { bx[k] = 0.1f + 0.8f * hash2(k, 1, 601); bh[k] = 0.4f + 0.58f * hash2(k, 2, 602); bl[k] = (hash2(k, 3, 603) - 0.5f) * 0.55f + (bx[k] - 0.5f) * 0.5f; bw[k] = 0.012f + 0.018f * hash2(k, 4, 604); bc[k] = hash2(k, 5, 605); }
+        TL { UV; float R = 0, G = 0, B = 0, A = 0; float vh = 1 - v;   // vh: height above the root (0..1)
+            for (int k = 0; k < 34; k++) {
+                if (vh > bh[k]) continue; float q = vh / bh[k];
+                float xc = bx[k] + bl[k] * q * q + 0.04f * sinf(k * 1.7f) * q;
+                float w = bw[k] * (1.0f - 0.92f * powf(q, 1.6f)) + 0.002f;
+                if (fabsf(u - xc) < w) { float lt = 0.35f + 0.65f * q; float dry = bc[k] > 0.8f ? 1.0f : 0.0f;
+                    R = (0.12f + 0.5f * lt * (1 + 0.8f * dry)) * (0.85f + 0.3f * bc[k]); G = (0.2f + 0.55f * lt) * (1 - 0.1f * dry) * (0.9f + 0.2f * bc[k]); B = 0.07f + 0.18f * lt * (1 - 0.5f * dry); A = 1; }
+            }
+            PUT(T_FOREST, x, y, R, G, B, A); }
+    }
+    TL { UV; float n = vnoise(u * 8, v * 8, 8, 8, 511) * 0.35f + hash2(x, y, 512) * 0.3f + vnoise(u * 32, v * 32, 32, 32, 513) * 0.35f;
+        float st1 = vnoise(u * 64, v * 5, 64, 5, 516), st2 = vnoise(u * 28, v * 3, 28, 3, 518), fine = hash2(x, y / 2, 519);
+        float blade = 0.62f + 0.5f * st1 + 0.3f * st2 + 0.22f * fine;
+        float dryp = vnoise(u * 3, v * 3, 3, 3, 515), tip = hash2(x / 2, y / 3, 517);
+        float r = (0.21f + 0.14f * n) * blade, g = (0.27f + 0.14f * n) * blade, b = (0.09f + 0.06f * n) * blade;
+        if (tip > 0.94f) { r *= 1.6f; g *= 1.35f; }
+        if (dryp > 0.6f) { r *= 1.3f; g *= 1.08f; b *= 0.8f; }
         PUT(T_GRASS, x, y, r, g, b); }
     TL { UV; float n = vnoise(u * 5, v * 5, 5, 5, 521) * 0.5f + vnoise(u * 20, v * 20, 20, 20, 522) * 0.3f + hash2(x, y, 523) * 0.2f;
         float r = 0.30f + 0.12f * n, g = 0.23f + 0.09f * n, b = 0.16f + 0.06f * n;
@@ -920,9 +930,9 @@ static const int NL = 20;
 struct Light { V3 p; V3 col; float inten, range, fall; int type; float flick, burst, seed; };
 static Light lights[NL];
 static int nLights = 0;
-static V3 AMBC = {0.55f, 0.66f, 1.0f};   // moonlight colour
-static V3 MOONDIR = {-0.45f, 0.64f, -0.62f};
-static const V3 FOGC = {0.062f, 0.076f, 0.11f};
+static V3 AMBC = {1.0f, 0.74f, 0.52f};   // low sunset sun colour
+static V3 MOONDIR = {0.94f, 0.20f, 0.27f};   // the sun, low on the right
+static const V3 FOGC = {0.80f, 0.47f, 0.34f};
 
 struct Mat { int tile; float r, g, b; float rep; int emitL; float emit; };
 static Mat mk(int tile, float r, float g, float b, float rep, int emitL = -1, float emit = 0) { Mat m = {tile, r, g, b, rep, emitL, emit}; return m; }
@@ -1090,7 +1100,7 @@ static void addAmmo(float x, float y, float z, float yaw, int type = 0) {
     Pickup p = {v3(x, yy, z), v3(0, 0, 0), yaw, 0, false, type < 10 ? AMMO_BOX[type] : 0, frand() * 6, type, v3(x, yy, z), yaw}; pickups.push_back(p);
 }
 
-static const float MX0 = -60, MX1 = 150, MZ0 = -60, MZ1 = 150;   // world edges
+static const float MX0 = -100, MX1 = 250, MZ0 = -100, MZ1 = 250;   // world edges
 // ---------- shooting range objects ----------
 enum { RT_PAPER, RT_GONG, RT_POPPER, RT_MOVER };
 struct RTarget { int type; V3 home, pos; float w, h, r, L; float ang, angV, downT, dist, flutter; int nh, hh; float hu[40], hv[40]; };
@@ -1121,11 +1131,10 @@ static int groundMat(float x, float z) {
     if (x >= 0 && x < 24 && z >= 0 && z < 10) return 2;
     if (x >= -6 && x < 30 && z >= 10 && z < 144) return 1;
     if (x >= 24 && x < 36 && z >= 0 && z < 14) return 3;
-    if (x >= 34 && x < 128 && fabsf(z - trailZ(x)) < 1.25f) return 3;
-    return 0;
+    return 1;
 }
 static void markTrees(float d) { objs[curObj].maxD = d; }
-static const V3 campfire = {64.0f, 0, 38.0f};
+static const V3 campfire = {40.0f, 0, 24.0f};
 static const V3 cabin = {131.0f, 0, 12.0f};   // an abandoned hunting cabin at the end of the trail
 static int campLight = -1;
 // rectangle a -> b (u) and a -> d (v)
@@ -1370,7 +1379,7 @@ static void buildMap() {
       for (int k = 0; k < 3; k++) { float a = k * 2.1f; V3 d = v3(cosf(a), 0.35f, sinf(a)); addOBox(v3(cf.x, 0.12f, cf.z) + v3(d.x, 0, d.z) * 0.15f, norm(cross(norm(d), v3(0, 1, 0))), norm(cross(norm(cross(norm(d), v3(0, 1, 0))), norm(d))), norm(d), 0.05f, 0.05f, 0.35f, mk(T_BARK, 0.3f, 0.25f, 0.2f, 1), true); }
       addGlow(v3(cf.x, 0.35f, cf.z), 1.2f, 0.6f, v3(1.0f, 0.5f, 0.2f), L); campLight = L;
       addBox(cf.x - 3.4f, 0.0f, cf.z + 1.6f, cf.x + 0.4f, 0.45f, cf.z + 2.0f, mk(T_BARK, 0.6f, 0.55f, 0.5f, 1), F_COL | F_SOLID | F_AO | F_OCC); markTrees(70); }
-    // the hunting cabin: plank walls, a doorway facing the trail, a sagging roof and a lantern still burning inside
+    if (FOREST_ON) // the hunting cabin: plank walls, a doorway facing the trail, a sagging roof and a lantern still burning inside
     { V3 c = cabin; Mat plank = mk(T_WOOD, 0.55f, 0.45f, 0.36f, 1.2f), roofM = mk(T_CORR, 0.45f, 0.36f, 0.3f, 2.0f); g_cell = 1.0f;
       float x0 = c.x - 3, x1 = c.x + 3, z0 = c.z - 2.5f, z1 = c.z + 2.5f, h = 2.4f, t = 0.12f;
       wallBox(x0, 0, z1 - t, x1, h, z1, plank); wallBox(x0, 0, z0, x0 + t, h, z1, plank); wallBox(x1 - t, 0, z0, x1, h, z1, plank);
@@ -1392,7 +1401,7 @@ static void buildMap() {
     addBox(MX0, 0, MZ1 - 0.5f, MX1, 3, MZ1, mk(-1, 0, 0, 0, 1), F_COL | F_SOLID);
 
     g_cell = 1.0f;
-    // ===== the forest =====
+    if (FOREST_ON) {   // ===== the forest =====
     // keep-out zones: the range and its banks, the gate clearing, the trail and the campfire
     auto freeSpot = [&](float x, float z, float pad) {
         if (x < MX0 + 2 || x > MX1 - 2 || z < MZ0 + 2 || z > MZ1 - 1.5f) return false;
@@ -1441,6 +1450,7 @@ static void buildMap() {
         else addBox(x - r, 0, z, x + r, 2 * r, z + l, mk(T_BARK, 0.55f, 0.5f, 0.45f, 1), F_COL | F_SOLID | F_AO | F_OCC);
         markTrees(55); put(x, z, 0); m++;
     }
+    }
 }
 
 // ===================================================================
@@ -1472,7 +1482,7 @@ static bool blocked2D(V3 a, V3 b) {
 }
 // ---------- uniform grid of boxes (fast collision, rays, light occlusion) ----------
 static const float BG = 4.0f;
-static const int BGX = 53, BGZ = 53;
+static const int BGX = 88, BGZ = 88;
 static std::vector<int> bgrid[BGX * BGZ];
 static std::vector<int> bstamp; static int bstampN = 0;
 static void buildBoxGrid() {
@@ -1494,6 +1504,7 @@ template <class F> static void forBoxesIn(float x0, float z0, float x1, float z1
 }
 // 0 on the open range, 1 deep in the trees
 static float forestness(float x, float z) {
+    if (!FOREST_ON) return 0.0f;
     float inside = std::min(std::min(x + 3, 27 - x), std::min(z + 1, 116 - z));
     return 1 - smooth(-7, 1.5f, inside);
 }
@@ -1575,14 +1586,55 @@ static void bakeLighting() {
 }
 
 // ---------- the ground: a lightmap at 50 cm, drawn each frame with level of detail ----------
-static const float GSP = 0.5f; static const int GNX = 421, GNZ = 421;
+static const float GSP = 0.5f; static const int GNX = 701, GNZ = 701;
 struct GSamp { float amb; float w[2]; uint8_t l[2]; };
 static std::vector<GSamp> gsamp;
+// ---------- rolling terrain: low hills that go on and on; the range stays dead flat ----------
+static float terrRaw(float x, float z) {
+    float dx = std::max(std::max(-14.0f - x, 0.0f), x - 46.0f), dz = std::max(std::max(-14.0f - z, 0.0f), z - 160.0f);
+    float d = sqrtf(dx * dx + dz * dz);
+    float m = smooth(0, 38, d) * (0.7f + 0.5f * smooth(0, 150, d));
+    float h = 8.5f * sinf(x * 0.0165f + 1.3f) * sinf(z * 0.0135f + 0.4f) + 4.6f * sinf(x * 0.034f + z * 0.027f + 2.1f)
+            + 2.2f * sinf(x * 0.067f - z * 0.051f + 0.7f) + 1.2f * sinf(z * 0.093f + x * 0.041f + 4.0f) + 0.35f * sinf(x * 0.16f + z * 0.13f);
+    return h * m;
+}
+static std::vector<float> hgrid;
+static void initTerrain() { hgrid.resize((size_t)GNX * GNZ); for (int iz = 0; iz < GNZ; iz++) for (int ix = 0; ix < GNX; ix++) hgrid[(size_t)iz * GNX + ix] = terrRaw(MX0 + ix * GSP, MZ0 + iz * GSP); }
+FI float terrainH(float x, float z) {
+    if (hgrid.empty()) return 0;
+    float fx = (x - MX0) / GSP, fz = (z - MZ0) / GSP; if (fx < 0) fx = 0; if (fz < 0) fz = 0; if (fx > GNX - 1.001f) fx = GNX - 1.001f; if (fz > GNZ - 1.001f) fz = GNZ - 1.001f;
+    int ix = (int)fx, iz = (int)fz; float tx = fx - ix, tz = fz - iz; const float* h = hgrid.data() + (size_t)iz * GNX + ix;
+    return (h[0] * (1 - tx) + h[1] * tx) * (1 - tz) + (h[GNX] * (1 - tx) + h[GNX + 1] * tx) * tz;
+}
+static V3 terrainN(float x, float z) { float e = 0.8f; return norm(v3(terrainH(x - e, z) - terrainH(x + e, z), 2 * e, terrainH(x, z - e) - terrainH(x, z + e))); }
+// does the ground rise between a and b and hide it?
+static bool terrainBlocks(V3 a, V3 b) {
+    V3 d = b - a; float L = len(d); if (L < 6) return false;
+    for (float t = 3; t < L - 2; t += std::max(3.0f, L * 0.04f)) { float k = t / L; if (a.y + d.y * k < terrainH(a.x + d.x * k, a.z + d.z * k) - 0.05f) return true; }
+    return false;
+}
+static bool terrainRay(V3 o, V3 d, float maxT, float& tOut) {
+    if (hgrid.empty()) return false;
+    if (d.y >= 0 && o.y > 14) return false;
+    float t = 0, step = 1.0f;
+    if (o.y < terrainH(o.x, o.z)) return false;
+    while (t < maxT) {
+        float tn = std::min(maxT, t + step); V3 p = o + d * tn;
+        if (p.y < terrainH(p.x, p.z)) { float a = t, b = tn; for (int i = 0; i < 7; i++) { float m = (a + b) * 0.5f; V3 pm = o + d * m; if (pm.y < terrainH(pm.x, pm.z)) b = m; else a = m; } tOut = b; return true; }
+        t = tn; if (tn >= maxT) break; step = std::min(8.0f, std::max(1.0f, t * 0.03f));
+    }
+    return false;
+}
+static bool sunShadowTerrain(float x, float y, float z) {
+    for (float t = 3; t < 100; t += 4) { float px = x + MOONDIR.x * t, pz = z + MOONDIR.z * t; if (px < MX0 || px > MX1 || pz < MZ0 || pz > MZ1) break; if (terrainH(px, pz) > y + MOONDIR.y * t + 0.25f) return true; }
+    return false;
+}
 static void bakeGround() {
     gsamp.assign(GNX * GNZ, GSamp());
     std::vector<float> vis(GNX * GNZ), tmp(GNX * GNZ);
     for (int iz = 0; iz < GNZ; iz++) for (int ix = 0; ix < GNX; ix++)
-        vis[iz * GNX + ix] = moonBlocked(v3(MX0 + ix * GSP, 0.03f, MZ0 + iz * GSP)) ? 0.0f : 1.0f;
+    { float x = MX0 + ix * GSP, z = MZ0 + iz * GSP, h = hgrid[(size_t)iz * GNX + ix]; bool nearR = x > -75 && x < 85 && z > -65 && z < 215;
+      vis[iz * GNX + ix] = ((nearR && moonBlocked(v3(x, h + 0.03f, z))) || sunShadowTerrain(x, h + 0.05f, z)) ? 0.0f : 1.0f; }
     for (int pass = 0; pass < 2; pass++) {   // soften the moon shadows
         for (int iz = 0; iz < GNZ; iz++) for (int ix = 0; ix < GNX; ix++) {
             float s = 0, c = 0;
@@ -1592,12 +1644,13 @@ static void bakeGround() {
         vis.swap(tmp);
     }
     for (int iz = 0; iz < GNZ; iz++) for (int ix = 0; ix < GNX; ix++) {
-        V3 p = v3(MX0 + ix * GSP, 0.0f, MZ0 + iz * GSP), n = v3(0, 1, 0);
+        float px_ = MX0 + ix * GSP, pz_ = MZ0 + iz * GSP; V3 p = v3(px_, hgrid[(size_t)iz * GNX + ix], pz_), n = terrainN(px_, pz_);
         GSamp& g = gsamp[iz * GNX + ix];
-        float ao = aoAt(p, n);
-        g.amb = AMBIENT * ao + MOON * MOONDIR.y * vis[iz * GNX + ix] * (0.6f + 0.4f * ao);
+        bool nearR = px_ > -75 && px_ < 85 && pz_ > -65 && pz_ < 215;
+        float ao = nearR ? aoAt(p, n) : 1.0f;
+        g.amb = AMBIENT * ao + MOON * std::max(0.0f, dot(n, MOONDIR)) * vis[iz * GNX + ix] * (0.6f + 0.4f * ao);
         float li[NL] = {0};
-        for (int k = 0; k < nLights; k++) li[k] = bakeLight(k, p, n, ao, ix * 3 + iz);
+        if (nearR) for (int k = 0; k < nLights; k++) li[k] = bakeLight(k, p, n, ao, ix * 3 + iz);
         keepTop(li, nLights, 2, g.l, g.w);
     }
 }
@@ -3363,15 +3416,15 @@ static void prepLightsAt(V3 eye, bool firstPerson) {
             if (c > 0.6f) { gl[ngl].point = false; gl[ngl].dir = norm(dirToView(-d)); gl[ngl].col = v3(1, 0.95f, 0.86f) * (2.2f * smooth(0.7f, 0.95f, c) / (1 + dist * dist * 0.2f)); ngl++; } }
     }
     float mvis = clampf((groundAmb(eye.x, eye.z) - AMBIENT * 0.7f) / (MOON * MOONDIR.y * 0.85f), 0, 1);
-    if (ngl < 5) { gl[ngl].point = false; gl[ngl].dir = norm(dirToView(MOONDIR)); gl[ngl].col = AMBC * (0.55f * (0.25f + 0.75f * mvis)); ngl++; }
+    if (ngl < 5) { gl[ngl].point = false; gl[ngl].dir = norm(dirToView(MOONDIR)); gl[ngl].col = AMBC * (1.5f * (0.25f + 0.75f * mvis)); ngl++; }
     if (firstPerson && ngl < 5) {   // soft fill so dark steel still shows its shape
-        float k = 0.22f + std::min(0.28f, total * 0.3f);
-        V3 fc = lerp3(v3(0.62f, 0.7f, 0.9f), v3(1.0f, 0.88f, 0.72f), std::min(1.0f, total * 1.5f));
+        float k = 0.55f + std::min(0.28f, total * 0.3f);
+        V3 fc = lerp3(v3(0.85f, 0.62f, 0.62f), v3(1.0f, 0.88f, 0.72f), std::min(1.0f, total * 1.5f));
         gl[ngl].point = false; gl[ngl].dir = norm(v3(-0.45f, 0.75f, -0.5f)); gl[ngl].col = fc * k; ngl++;
     }
     if (muzzleT > 0) { gl[ngl].point = true; gl[ngl].pos = toView(muzzleW); gl[ngl].col = v3(1.0f, 0.7f, 0.35f) * (muzzleT * 2.5f); ngl++; }
     gEnv = std::min(1.2f, total * 0.8f + (flashOn ? 0.3f : 0) + 0.12f);
-    gAmb = v3(1.0f, 0.82f, 0.62f) * (total * 0.18f + 0.05f) + AMBC * (0.07f + 0.05f * mvis);
+    gAmb = v3(1.0f, 0.82f, 0.62f) * (total * 0.18f + 0.05f) + AMBC * (0.38f + 0.1f * mvis);
     upVS = v3(dot(v3(0, 1, 0), camR), dot(v3(0, 1, 0), camU), dot(v3(0, 1, 0), camF));
 }
 struct GMat { V3 base; float kd, ke, ks, ex; bool metal; V3 emis; float clear, aniso, rough; };   // clear = lacquer / clear-coat, aniso = brushed streaks, rough = how blurred the reflections are
@@ -3587,7 +3640,7 @@ static void spawnCasing(int kind, V3 p, V3 v, V3 axis) {
 
 static void bodyStep(V3& p, V3& v, float r, float hh, float dt, float bounce, bool& grounded, float& impact) {
     v.y -= 9.8f * dt; p = p + v * dt; grounded = false; impact = 0;
-    if (p.y - hh < 0) { p.y = hh; if (v.y < 0) { impact = -v.y; v.y = -v.y * bounce; if (fabsf(v.y) < 0.35f) v.y = 0; v.x *= 0.72f; v.z *= 0.72f; } grounded = true; }
+    { float gy = terrainH(p.x, p.z); if (p.y - hh < gy) { p.y = gy + hh; if (v.y < 0) { impact = -v.y; v.y = -v.y * bounce; if (fabsf(v.y) < 0.35f) v.y = 0; v.x *= 0.72f; v.z *= 0.72f; } grounded = true; } }
     bool gr = grounded; float im = impact;
     forBoxesIn(p.x - r, p.z - r, p.x + r, p.z + r, [&](int i) {
         const Box& b = boxes[i];
@@ -3624,17 +3677,18 @@ struct Zombie {
     V3 p, vel; float yaw, hp, maxHp; int state;            // 0 chase, 1 attack, 2 dead
     float phase, speed, attackT, deadT, fallDir, groanT, stun, limp, armOff, headTilt;
     Spring kick; float kickSide;
-    bool headless, runner, struck, seen;
+    bool headless, runner, struck, seen, sniper, helmet;
+    float aimT, cool, flashT; V3 aimDir;
     V3 shirt, pants, skin;
     V3 headPos, chestPos;
     float twT, twY, twR, twP, twYT, twRT, twPT, gaunt, reach;
     XF J[ZJ_COUNT];
 };
 static std::vector<Zombie> zombies;
-static float hordeT = 3;
+static float hordeT = 3, herdT = 5;
 
 // navigation: flow field over the whole map (50 cm cells), refreshed when you move
-static const int GW = 420, GH = 420; static const float GC = 0.5f;
+static const int GW = 700, GH = 700; static const float GC = 0.5f;
 static uint8_t navBlock[GW * GH]; static int navDist[GW * GH]; static int navPX = -1, navPZ = -1;
 static const int NAV_INF = 1 << 20;
 FI int navCX(float x) { return (int)clampf(floorf((x - MX0) / GC), 0, GW - 1); }
@@ -3694,37 +3748,78 @@ static void collideCircle(V3& p, float R) {
         } else { float d = sqrtf(d2); p.x = cx + dx / d * R; p.z = cz + dz / d * R; }
     });
 }
-static bool inForest(V3 p) { return forestness(p.x, p.z) > 0.55f; }
+static bool inForest(V3 p) { return !(p.x > -9 && p.x < 34 && p.z > -3 && p.z < 147); }   // the open field (the range is the safe zone)
 
 // they come out of the dark between the trees, out of your view if they can
-static bool spawnZombie() {
-    updateFlow();
-    float bestS = -1; V3 bestP = v3(0, 0, 0);
-    for (int tries = 0; tries < 48; tries++) {
-        float a = frand() * 2 * PI, d = 17 + frand() * 11;   // close enough to matter, never wasted far away
-        V3 sp = v3(player.x + sinf(a) * d, 0, player.z + cosf(a) * d);
-        if (sp.x < MX0 + 3 || sp.x > MX1 - 3 || sp.z < MZ0 + 3 || sp.z > MZ1 - 3) continue;
-        if (forestness(sp.x, sp.z) < 0.75f) continue;
-        int c = navCZ(sp.z) * GW + navCX(sp.x); if (navBlock[c] || navDist[c] >= NAV_INF) continue;
-        float f = dot(norm(v3(sp.x, 1.5f, sp.z) - camPos), camF);
-        float s = (f < 0.3f ? 2.0f : 0.0f) + frand();
-        if (s > bestS) { bestS = s; bestP = sp; }
-    }
-    if (bestS < 0) return false;
+static Zombie makeZombie(V3 p) {
     Zombie z; memset(&z, 0, sizeof z);
-    z.p = bestP; z.yaw = atan2f(player.x - z.p.x, player.z - z.p.z);
+    z.p = p; z.p.y = terrainH(p.x, p.z); z.yaw = atan2f(player.x - z.p.x, player.z - z.p.z);
     z.maxHp = z.hp = 110 + frand() * 30;
     z.runner = frand() < (hordeOn ? 0.3f : 0.18f);
     z.speed = z.runner ? 2.4f + frand() * 0.5f : 0.8f + frand() * 0.4f;
     z.phase = frand() * 6; z.groanT = 1 + frand() * 4; z.limp = 0.55f + frand() * 0.6f; z.armOff = frand2() * 0.25f; z.headTilt = frand2() * 0.4f;
     z.twT = frand() * 2; z.gaunt = 0.85f + frand() * 0.25f; z.reach = frand();
-    const V3 shirts[6] = {{0.62f, 0.6f, 0.54f}, {0.25f, 0.3f, 0.42f}, {0.4f, 0.3f, 0.22f}, {0.26f, 0.3f, 0.23f}, {0.42f, 0.13f, 0.11f}, {0.2f, 0.2f, 0.22f}};
-    const V3 pants[3] = {{0.17f, 0.2f, 0.28f}, {0.24f, 0.21f, 0.16f}, {0.1f, 0.1f, 0.11f}};
+    const V3 shirts[6] = {{0.30f, 0.34f, 0.2f}, {0.36f, 0.34f, 0.24f}, {0.24f, 0.28f, 0.18f}, {0.42f, 0.38f, 0.27f}, {0.28f, 0.3f, 0.22f}, {0.2f, 0.24f, 0.16f}};
+    const V3 pants[3] = {{0.26f, 0.28f, 0.19f}, {0.32f, 0.3f, 0.21f}, {0.2f, 0.22f, 0.16f}};
     z.shirt = shirts[(int)(frand() * 6) % 6]; z.pants = pants[(int)(frand() * 3) % 3];
     float pale = frand(); z.skin = lerp3(v3(0.7f, 0.74f, 0.66f), v3(0.56f, 0.6f, 0.55f), pale);
-    zombies.push_back(z);
+    z.helmet = frand() < 0.8f;
+    return z;
+}
+static bool spawnZombie() {
+    updateFlow();
+    float bestS = -1; V3 bestP = v3(0, 0, 0);
+    for (int tries = 0; tries < 48; tries++) {
+        float a = frand() * 2 * PI, d = 17 + frand() * 11;
+        V3 sp = v3(player.x + sinf(a) * d, 0, player.z + cosf(a) * d);
+        if (sp.x < MX0 + 3 || sp.x > MX1 - 3 || sp.z < MZ0 + 3 || sp.z > MZ1 - 3) continue;
+        if (!inForest(sp)) continue;
+        int c = navCZ(sp.z) * GW + navCX(sp.x); if (navBlock[c] || navDist[c] >= NAV_INF) continue;
+        float fr = dot(norm(v3(sp.x, 1.5f, sp.z) - camPos), camF);
+        float sc = (fr < 0.3f ? 2.0f : 0.0f) + frand();
+        if (sc > bestS) { bestS = sc; bestP = sp; }
+    }
+    if (bestS < 0) return false;
+    zombies.push_back(makeZombie(bestP));
     return true;
 }
+// a herd: nine or ten soldiers marching in ranks, coming straight for you
+static void spawnHerd(float minD, float maxD) {
+    for (int tries = 0; tries < 80; tries++) {
+        float a = frand() * 2 * PI, d = minD + frand() * (maxD - minD);
+        V3 c = v3(player.x + sinf(a) * d, 0, player.z + cosf(a) * d);
+        if (c.x < MX0 + 14 || c.x > MX1 - 14 || c.z < MZ0 + 14 || c.z > MZ1 - 14 || !inForest(c)) continue;
+        float heading = atan2f(player.x - c.x, player.z - c.z); V3 fw = v3(sinf(heading), 0, cosf(heading)), rt = v3(fw.z, 0, -fw.x);
+        int n = 9 + (frand() < 0.5f ? 1 : 0); float hs = 1.05f + frand() * 0.45f;
+        for (int i = 0; i < n; i++) {
+            int row = i / 3, col = i % 3;
+            V3 p = c + rt * ((col - 1) * 2.0f + frand2() * 0.5f) - fw * (row * 2.1f + frand2() * 0.5f);
+            if (!inForest(p)) continue;
+            Zombie z = makeZombie(p); z.yaw = heading; z.seen = true;
+            if (i % 5 == 4) { z.runner = true; z.speed = 2.0f + frand() * 0.4f; } else { z.runner = false; z.speed = hs * (0.92f + frand() * 0.16f); }
+            zombies.push_back(z);
+        }
+        return;
+    }
+}
+static void spawnSnipers(int count) {
+    std::vector<V3> sites;
+    for (int tries = 0; tries < 900 && (int)sites.size() < count; tries++) {
+        float a = frand() * 2 * PI, d = 75 + frand() * 160; V3 p = v3(10 + sinf(a) * d, 0, 60 + cosf(a) * d);
+        if (p.x < MX0 + 15 || p.x > MX1 - 15 || p.z < MZ0 + 15 || p.z > MZ1 - 15 || !inForest(p)) continue;
+        p.y = terrainH(p.x, p.z);
+        bool ok = true; for (const V3& q : sites) if (sq(q.x - p.x) + sq(q.z - p.z) < 60 * 60) ok = false;
+        if (!ok || terrainN(p.x, p.z).y < 0.9f) continue;
+        if (tries < 500 && p.y < 3.0f) continue;   // prefer the high ground
+        sites.push_back(p);
+    }
+    for (const V3& p : sites) {
+        Zombie z = makeZombie(p); z.sniper = true; z.helmet = true; z.runner = false; z.speed = 0; z.seen = true; z.maxHp = z.hp = 70; z.gaunt = 1.05f;
+        z.cool = 2.0f + frand() * 3.0f; z.yaw = atan2f(10 - p.x, 30 - p.z); z.aimDir = norm(v3(10 - p.x, 1, 30 - p.z));
+        z.shirt = v3(0.22f, 0.27f, 0.16f); z.pants = v3(0.2f, 0.24f, 0.15f); zombies.push_back(z);
+    }
+}
+
 
 // procedural animation: a hunched, long-armed, twitching skeleton
 static void animateZombie(Zombie& z, float dt) {
@@ -3748,6 +3843,7 @@ static void animateZombie(Zombie& z, float dt) {
     float stride = z.runner ? 0.62f : 0.38f;
     float legL = sinf(ph) * stride, legR = -sinf(ph) * stride * z.limp;
     float kneeL = 0.2f + 0.7f * std::max(0.0f, sinf(ph + 1.3f)), kneeR = 0.2f + 0.7f * std::max(0.0f, sinf(ph + 1.3f + PI));
+    if (z.sniper && z.state != 2) { lean = 0.05f; sway = 0; armBase = -1.28f; armSwing = 0; legL = legR = 0.0f; kneeL = kneeR = 0.1f; bob = 0; z.twY = z.twR = z.twP = 0; atkArm = atkLean = 0; }
     M3 fall = mident(); float slump = 0;
     if (z.state == 2) {
         float k = std::min(1.0f, z.deadT / 0.75f); float a = k * k * (PI / 2 - 0.12f);
@@ -3817,6 +3913,32 @@ static void damagePlayer(float d, V3 from) {
     play(S_HURT, 0.9f);
     if (hp <= 0) { hp = 0; dead = true; deadT = 0; gun.aiming = false; }
 }
+struct Tracer { V3 a, b; float t; };
+static std::vector<Tracer> tracers;
+static void playFar(int id, V3 p, float vol);
+static float sniperWarnT = 0;
+static void updateSniper(Zombie& z, float dt) {
+    V3 eye = z.p + v3(0, 1.55f, 0), tp = camPos + v3(0, -0.15f, 0), to = tp - eye; float dist = len(to);
+    z.cool = std::max(0.0f, z.cool - dt); z.flashT = std::max(0.0f, z.flashT - dt);
+    bool see = !dead && dist < 240 && inForest(player) && !terrainBlocks(eye, tp) && !blocked2D(eye, tp);
+    V3 want = see ? norm(to) : norm(v3(sinf(z.yaw), -0.05f, cosf(z.yaw)));
+    z.aimDir = norm(z.aimDir + (want - z.aimDir) * std::min(1.0f, dt * (see ? 3.0f : 1.0f)));
+    float ty = atan2f(want.x, want.z), dy = ty - z.yaw; while (dy > PI) dy -= 2 * PI; while (dy < -PI) dy += 2 * PI; z.yaw += dy * std::min(1.0f, dt * 4);
+    if (see && z.cool <= 0) z.aimT += dt; else z.aimT = std::max(0.0f, z.aimT - dt * 1.5f);
+    sniperWarnT = std::max(0.0f, sniperWarnT - dt);
+    if (z.aimT > 0.9f && sniperWarnT <= 0 && see) { showMsg("SNIPER ON YOU - MOVE"); sniperWarnT = 9; }
+    if (z.aimT > 1.9f + z.phase * 0.1f) {
+        V3 muz = eye + z.aimDir * 0.9f + v3(0, -0.1f, 0);
+        float ph = clampf(0.62f - dist * 0.0022f, 0.16f, 0.55f) * (1 - 0.4f * clampf(moveAmt, 0, 1)) * (gun.ads.x > 0.5f ? 0.9f : 1.0f);
+        bool hit = frand() < ph; V3 end = hit ? tp : tp + v3(frand2() * 1.6f, frand2() * 1.0f, frand2() * 1.6f) * (0.6f + dist * 0.01f);
+        Tracer tr = {muz, end, 0.45f}; tracers.push_back(tr); if (tracers.size() > 12) tracers.erase(tracers.begin());
+        z.flashT = 0.12f; playFar(S_SNIPER, muz, 1.0f);
+        for (int i = 0; i < 4; i++) spawnParticle(1, muz + z.aimDir * (0.1f * i), z.aimDir * 0.4f + v3(frand2() * 0.2f, 0.2f, frand2() * 0.2f), 0.9f, 0.1f + 0.03f * i, v3(0.7f, 0.6f, 0.5f));
+        if (hit) damagePlayer(24.0f, z.p); else shake = std::max(shake, 0.18f);
+        z.aimT = 0; z.cool = 2.6f + frand() * 3.5f;
+    }
+    animateZombie(z, dt);
+}
 static bool hordeActive() { return ZOMBIES && !dead && (hordeOn || inForest(player)); }
 static void updateZombies(float dt) {
     if (!ZOMBIES) return;
@@ -3826,6 +3948,7 @@ static void updateZombies(float dt) {
         Zombie& z = zombies[i];
         z.kick.step(0, 120, 10, dt);
         if (z.state == 2) { z.deadT += dt; animateZombie(z, dt); continue; }
+        if (z.sniper) { updateSniper(z, dt); continue; }
         alive++;
         V3 to = v3(player.x - z.p.x, 0, player.z - z.p.z); float dist = len(to);
         V3 eye = z.p + v3(0, 1.5f, 0);
@@ -3843,7 +3966,7 @@ static void updateZombies(float dt) {
             if (l < 0.55f && l > 1e-4f) z.vel = z.vel + d * ((0.55f - l) / l * 4.0f * dt * 10);
         }
         z.p = z.p + z.vel * dt;
-        collideCircle(z.p, 0.24f);
+        collideCircle(z.p, 0.24f); z.p.y = terrainH(z.p.x, z.p.z);
         { V3 d = v3(player.x - z.p.x, 0, player.z - z.p.z); float l = len(d);
           if (l < 0.5f && l > 1e-4f) { V3 push = d * ((0.5f - l) / l * 0.5f); player = player + push; z.p = z.p - push; } }
         float mv = len(z.vel);
@@ -3866,13 +3989,16 @@ static void updateZombies(float dt) {
     for (int i = (int)zombies.size() - 1; i >= 0; i--) {
         Zombie& z = zombies[i];
         if (z.state == 2) { deadCount++; if (z.deadT > 45 || deadCount > 12) zombies.erase(zombies.begin() + i); }
-        else if (len(v3(z.p.x - player.x, 0, z.p.z - player.z)) > (hordeActive() ? 55.0f : 40.0f)) zombies.erase(zombies.begin() + i);
+        else if (!z.sniper && len(v3(z.p.x - player.x, 0, z.p.z - player.z)) > 200.0f) zombies.erase(zombies.begin() + i);
     }
     if (hordeActive()) {
-        hordeT -= dt;
-        int cap = hordeOn ? MAX_ZOMBIES : std::max(3, MAX_ZOMBIES - 3);
-        if (hordeT <= 0 && alive < cap) { if (spawnZombie()) hordeT = hordeOn ? 2.0f + frand() * 3.0f : 4.0f + frand() * 6.0f; else hordeT = 1; }
-    } else hordeT = std::max(hordeT, 2.0f);
+        herdT -= dt;
+        if (herdT <= 0 && alive < 22) { spawnHerd(85, 125); herdT = hordeOn ? 12.0f + frand() * 8.0f : 38.0f + frand() * 25.0f; }
+        if (hordeOn) {   // the HORDE button also trickles single ones in close
+            hordeT -= dt;
+            if (hordeT <= 0 && alive < MAX_ZOMBIES + 18) { if (spawnZombie()) hordeT = 2.0f + frand() * 3.0f; else hordeT = 1; }
+        }
+    } else { herdT = std::max(herdT, 3.0f); hordeT = std::max(hordeT, 2.0f); }
 }
 
 // ---------- smooth zombie bodies: lofted rings with real normals ----------
@@ -3967,11 +4093,12 @@ static void drawZombie(const Zombie& z) {
     V3 c0 = z.state == 2 ? z.p + v3(0, 0.3f, 0) : z.chestPos;
     float dist = len(c0 - camPos);
     { V3 v = toView(c0); if (v.z < -1.2f) return; float m = 1.3f * FOC; if (fabsf(v.x) * FOC > W * 0.5f * v.z + m || fabsf(v.y) * FOC > H * 0.5f * v.z + m) { if (v.z > 1.2f) return; } }
-    if (dist > 50) return;
-    bool lod = dist > 14, far_ = dist > 28;
+    if (dist > (z.sniper ? 260.0f : 190.0f)) return;
+    if (dist > 30 && terrainBlocks(camPos, z.headPos) && terrainBlocks(camPos, z.chestPos)) return;
+    bool lod = dist > 14, far_ = dist > 28, vfar = dist > 70;
     // light set for this body: moon + nearest lamps, sampled at the chest
     float mvis = clampf((groundAmb(c0.x, c0.z) - AMBIENT * 0.7f) / (MOON * MOONDIR.y * 0.85f), 0, 1);
-    zl.amb = AMBC * (AMBIENT * 1.4f); zl.n = 0; zl.fogd = fogDensAt(c0);
+    zl.amb = AMBC * (AMBIENT * 2.8f); zl.n = 0; zl.fogd = fogDensAt(c0);
     zl.dir[0] = MOONDIR; zl.col[0] = AMBC * (MOON * (0.15f + 0.85f * mvis) * 1.1f); zl.n = 1;
     for (int k = 0; k < nLights && zl.n < 5; k++) {
         const Light& L = lights[k]; V3 d = L.p - c0; float dd = len(d); if (dd > L.range || dd < 0.01f) continue;
@@ -3982,7 +4109,7 @@ static void drawZombie(const Zombie& z) {
     const XF* J = z.J;
     V3 side = col0(J[ZJ_CHEST].R), hipSide = col0(J[ZJ_HIP].R);
     V3 skin = z.skin, dirt = mulv(z.skin, v3(0.55f, 0.5f, 0.45f));
-    int S = far_ ? 6 : (lod ? 7 : 10);
+    int S = vfar ? 4 : (far_ ? 6 : (lod ? 7 : 10));
     // torso: pelvis -> waist -> ribs -> shoulders -> neck
     { float g = z.gaunt;
       ZRing R[9] = {zr(J[ZJ_HIP], v3(0, -0.09f, 0), 0.135f, 0.095f, 0, T_FABRIC, z.pants),
@@ -4003,7 +4130,7 @@ static void drawZombie(const Zombie& z) {
         static const float HZ[10] = {0.045f, 0.08f, 0.092f, 0.098f, 0.1f, 0.104f, 0.099f, 0.086f, 0.062f, 0.032f};
         static const float HO[10] = {0.055f, 0.032f, 0.016f, 0.01f, 0.0f, 0.0f, -0.005f, -0.01f, -0.013f, -0.014f};
         static const float HV[10] = {0.98f, 0.86f, 0.745f, 0.6f, 0.43f, 0.33f, 0.24f, 0.15f, 0.08f, 0.03f};
-        const int HS = far_ ? 8 : (lod ? 10 : 14); ZRing R[10]; float mod[10 * 14];
+        const int HS = vfar ? 6 : (far_ ? 8 : (lod ? 10 : 14)); ZRing R[10]; float mod[10 * 14];
         for (int r = 0; r < 10; r++) {
             R[r] = zr(J[ZJ_HEAD], v3(0, HY[r], HO[r]), HX[r], HZ[r], HV[r], T_ZHEAD, skin);
             for (int s = 0; s < HS; s++) {
@@ -4028,6 +4155,13 @@ static void drawZombie(const Zombie& z) {
             }
         }
     } else emitSprite(J[ZJ_NECK].t + mapply(J[ZJ_NECK].R, v3(0, 0.1f, 0)), 0.06f, T_BLOOD, v3(0.5f, 0.5f, 0.5f), 1, 0, -0.02f);
+    if (z.helmet && !z.headless) {   // olive combat helmet
+        V3 ol = v3(0.2f, 0.24f, 0.15f);
+        ZRing R[5] = {zr(J[ZJ_HEAD], v3(0, 0.085f, 0.004f), 0.086f, 0.104f, 0.3f, T_FABRIC, ol), zr(J[ZJ_HEAD], v3(0, 0.15f, 0.004f), 0.1f, 0.116f, 0.5f, T_FABRIC, ol),
+                      zr(J[ZJ_HEAD], v3(0, 0.215f, 0.0f), 0.098f, 0.112f, 0.7f, T_FABRIC, ol), zr(J[ZJ_HEAD], v3(0, 0.262f, 0.0f), 0.072f, 0.086f, 0.85f, T_FABRIC, ol),
+                      zr(J[ZJ_HEAD], v3(0, 0.29f, 0.0f), 0.03f, 0.04f, 1.0f, T_FABRIC, ol)};
+        zLoft(R, 5, far_ ? 6 : 9, nullptr, false, v3(0, 0, 0), true, J[ZJ_HEAD].t + mapply(J[ZJ_HEAD].R, v3(0, 0.305f, 0)));
+    }
     // arms: long, thin, torn sleeves, clawed hands
     int LS = lod ? 4 : 6;
     if (far_) LS = 3;
@@ -4036,6 +4170,19 @@ static void drawZombie(const Zombie& z) {
         const float rad[5] = {0.052f, 0.042f, 0.034f, 0.032f, 0.024f};
         drawLimb(J[sh].t, J[el].t, J[wr].t, side, rad, LS, T_ZSHIRT, z.shirt, T_SKIN, skin, false);
         if (!far_) drawHand(J[wr], side, mulv(skin, v3(0.85f, 0.83f, 0.8f)), LS);
+    }
+    if (z.sniper && z.state != 2) {   // the long rifle, aimed at you, with a scope that glints
+        V3 fwd = z.aimDir, o = z.chestPos + fwd * 0.22f + v3(0, -0.05f, 0) + side * 0.07f, up = v3(0, 1, 0), dk = v3(0.12f, 0.12f, 0.13f);
+        V3 sd = norm(cross(up, fwd));
+        ZRing R[5] = {zrAxis(o - fwd * 0.5f, fwd, sd, 0.03f, 0.055f, 0.1f, T_FABRIC, dk), zrAxis(o - fwd * 0.25f, fwd, sd, 0.028f, 0.05f, 0.3f, T_FABRIC, dk), zrAxis(o + fwd * 0.1f, fwd, sd, 0.03f, 0.04f, 0.5f, T_FABRIC, dk),
+                      zrAxis(o + fwd * 0.4f, fwd, sd, 0.016f, 0.016f, 0.7f, T_FABRIC, dk), zrAxis(o + fwd * 0.78f, fwd, sd, 0.013f, 0.013f, 0.9f, T_FABRIC, dk)};
+        zLoft(R, 5, far_ ? 4 : 6, nullptr, true, o - fwd * 0.52f, true, o + fwd * 0.8f);
+        V3 so = o + up * 0.065f;
+        ZRing Sc[3] = {zrAxis(so - fwd * 0.08f, fwd, sd, 0.02f, 0.02f, 0.2f, T_FABRIC, dk), zrAxis(so + fwd * 0.08f, fwd, sd, 0.017f, 0.017f, 0.5f, T_FABRIC, dk), zrAxis(so + fwd * 0.24f, fwd, sd, 0.024f, 0.024f, 0.8f, T_FABRIC, dk)};
+        zLoft(Sc, 3, 5, nullptr, true, so - fwd * 0.1f, true, so + fwd * 0.26f);
+        V3 muz = o + fwd * 0.82f; float cf = dot(fwd, norm(camPos - muz));
+        if (z.aimT > 0.15f && cf > 0.55f) { float k = smooth(0.15f, 1.9f, z.aimT) * (0.5f + 0.5f * sinf(tNow * 22)); emitSprite(so + fwd * 0.26f, 0.03f + dist * 0.0012f * (0.4f + k), T_GLOW, v3(1.0f, 0.9f, 0.7f), 0.35f + 0.65f * k, 1, -0.1f); }
+        if (z.flashT > 0) { float k = z.flashT / 0.12f; emitSprite(muz, 0.25f + dist * 0.003f, T_GLOW, v3(1.0f, 0.75f, 0.4f), k, 1, -0.12f); emitSprite(muz, 0.08f, T_GLOW, v3(1, 1, 0.9f), k, 1, -0.13f); }
     }
     // legs + bare, filthy feet
     for (int s = 0; s < 2; s++) {
@@ -4089,7 +4236,7 @@ static bool rayCan(V3 o, V3 d, const Can& c, float& tt) {
 static Hit castRay(V3 o, V3 d, float maxT, bool pickupsToo);
 static Hit castRay(V3 o, V3 d, float maxT, bool pickupsToo) {
     Hit h; h.t = maxT; h.kind = 0; h.idx = -1; h.n = v3(0, 1, 0);
-    if (d.y < -1e-6f) { float t = -o.y / d.y; if (t < h.t) { h.t = t; h.n = v3(0, 1, 0); h.kind = 1; } }
+    { float t; if (terrainRay(o, d, h.t, t) && t < h.t) { h.t = t; V3 pp = o + d * t; h.n = terrainN(pp.x, pp.z); h.kind = 1; } }
     // walk the box grid along the ray in short pieces
     float step = 6.0f;
     for (float t0 = 0; t0 < h.t; t0 += step) {
@@ -5124,13 +5271,13 @@ static void updatePhysics(float dt) {
     for (size_t i = 0; i < parts.size();) {
         Particle& q = parts[i];
         q.life -= dt; if (q.life <= 0) { parts.erase(parts.begin() + i); continue; }
-        if (q.type == 0) { q.v.y -= 9.8f * dt; q.p = q.p + q.v * dt; if (q.p.y < 0.005f) { q.p.y = 0.005f; q.v.y = -q.v.y * 0.3f; q.v.x *= 0.6f; q.v.z *= 0.6f; } }
+        if (q.type == 0) { q.v.y -= 9.8f * dt; q.p = q.p + q.v * dt; { float gy_ = terrainH(q.p.x, q.p.z); if (q.p.y < gy_ + 0.005f) { q.p.y = gy_ + 0.005f; q.v.y = -q.v.y * 0.3f; q.v.x *= 0.6f; q.v.z *= 0.6f; } } }
         else if (q.type == 1) { q.v = q.v * powf(0.3f, dt); q.v.y += 0.06f * dt; q.p = q.p + q.v * dt; q.size += dt * 0.12f; }
         else if (q.type == 3) {   // blood drops leave stains where they land
             q.v.y -= 9.8f * dt; q.p = q.p + q.v * dt;
-            if (q.p.y < 0.01f) { if (frand() < 0.25f) addDecal(v3(q.p.x, 0.0f, q.p.z), v3(0, 1, 0), v3(1, 1, 1), 0.04f + frand() * 0.08f, T_BLOOD); parts.erase(parts.begin() + i); continue; }
+            if (q.p.y < terrainH(q.p.x, q.p.z) + 0.01f) { if (frand() < 0.25f) addDecal(v3(q.p.x, terrainH(q.p.x, q.p.z), q.p.z), v3(0, 1, 0), v3(1, 1, 1), 0.04f + frand() * 0.08f, T_BLOOD); parts.erase(parts.begin() + i); continue; }
         }
-        else { q.v.y -= 9.8f * dt; q.p = q.p + q.v * dt; if (q.p.y < 0.004f) { q.p.y = 0.004f; q.v = v3(0, 0, 0); } }
+        else { q.v.y -= 9.8f * dt; q.p = q.p + q.v * dt; { float gy_ = terrainH(q.p.x, q.p.z); if (q.p.y < gy_ + 0.004f) { q.p.y = gy_ + 0.004f; q.v = v3(0, 0, 0); } } }
         i++;
     }
 }
@@ -5210,28 +5357,36 @@ static void updateObjVis() {
     for (Obj& o : objs) { o.vis = o.rad > 0 && sphereVis(o.c, o.rad, o.maxD < 1e8f ? o.maxD * treeK : o.maxD); visObjs += o.vis; }
 }
 // ---------- ground ----------
-static const V3 GTINT[4] = {{0.62f, 0.6f, 0.56f}, {0.62f, 0.7f, 0.58f}, {0.82f, 0.81f, 0.79f}, {0.72f, 0.66f, 0.58f}};
+static const V3 GTINT[4] = {{0.62f, 0.6f, 0.56f}, {1.2f, 1.1f, 0.9f}, {0.82f, 0.81f, 0.79f}, {0.72f, 0.66f, 0.58f}};
 static const int GTILE[4] = {T_FOREST, T_GRASS, T_CONCRETE, T_DIRT};
 struct GCV { CV c; float f; };
 FI GCV groundCV(int ix, int iz) {
-    const GSamp& g = gsAt(ix, iz); float x = MX0 + ix * GSP, z = MZ0 + iz * GSP; V3 p = v3(x, 0, z);
+    const GSamp& g = gsAt(ix, iz); float x = MX0 + ix * GSP, z = MZ0 + iz * GSP; int hx = ix < 0 ? 0 : (ix >= GNX ? GNX - 1 : ix), hz = iz < 0 ? 0 : (iz >= GNZ ? GNZ - 1 : iz);
+    V3 p = v3(x, hgrid[(size_t)hz * GNX + hx], z);
     V3 l0 = lcol[g.l[0]] * g.w[0], l1 = lcol[g.l[1]] * g.w[1];
     float r = g.amb * AMBC.x + l0.x + l1.x, gg = g.amb * AMBC.y + l0.y + l1.y, b = g.amb * AMBC.z + l0.z + l1.z;
     dynLight(p, v3(0, 1, 0), r, gg, b);
     V3 vp = toView(p); GCV o; o.c = mkcv(vp, 0, 0, r, gg, b, 1); o.f = fogAt(len(vp), fogDens(x, z) * 0.6f + camFog * 0.4f); return o;
 }
+static float gBias = 0;
 static void groundCell(float x0, float z0, float sz, const GCV& a, const GCV& b, const GCV& c, const GCV& d) {
-    int m = groundMat(x0 + sz * 0.5f, z0 + sz * 0.5f); float rep = m == 2 ? 2.0f : 4.0f;
+    int m = groundMat(x0 + sz * 0.5f, z0 + sz * 0.5f); float rep = m == 2 ? 2.0f : (m == 1 ? 3.0f : 4.0f);
     int ti = (int)floorf(x0 / rep + 1e-4f), tj = (int)floorf(z0 / rep + 1e-4f);
     float u0 = (x0 - ti * rep) / rep, v0 = (z0 - tj * rep) / rep, u1 = u0 + sz / rep, v1 = v0 + sz / rep;
     if (hash2(ti, tj, 77) > 0.5f) { u0 = 1 - u0; u1 = 1 - u1; }
     if (hash2(ti, tj, 78) > 0.5f) { v0 = 1 - v0; v1 = 1 - v1; }
     float k = 0.92f + 0.16f * hash2(ti, tj, 79 + m); V3 t = GTINT[m] * k; int tile = GTILE[m];
+    if (m == 1) {   // big soft patches: lush green, sun-dried straw, darker clover
+        float cx = x0 + sz * 0.5f, cz = z0 + sz * 0.5f;
+        float pv = 0.5f + 0.5f * sinf(cx * 0.031f + 1.1f) * sinf(cz * 0.027f + 0.3f);
+        float dry = smooth(0.52f, 0.82f, 0.5f + 0.5f * sinf(cx * 0.0123f + cz * 0.0191f + 2.0f) * sinf(cz * 0.0071f - cx * 0.0043f + 1.0f));
+        k *= 0.82f + 0.36f * pv; t.x *= 1 + 0.45f * dry; t.y *= 1 + 0.12f * dry; t.z *= 1 - 0.3f * dry;
+    }
     const GCV* q[4] = {&a, &b, &c, &d}; const float U[4] = {u0, u1, u1, u0}, Vv[4] = {v0, v0, v1, v1}; CV o[4];
     for (int i = 0; i < 4; i++) { const GCV& g = *q[i]; o[i] = g.c; float f = g.f;
         o[i].r = g.c.r * t.x * f + FOGC.x * (1 - f); o[i].g = g.c.g * t.y * f + FOGC.y * (1 - f); o[i].b = g.c.b * t.z * f + FOGC.z * (1 - f);
         o[i].u = atU(tile, U[i]); o[i].v = atV(tile, Vv[i]); }
-    emit(L0, o[0], o[1], o[2], 0, 0); emit(L0, o[0], o[2], o[3], 0, 0);
+    emit(L0, o[0], o[1], o[2], 0, gBias); emit(L0, o[0], o[2], o[3], 0, gBias);
 }
 static void groundBlock(float x0, float z0, float sz) {   // one cell with its own corners
     int ix = (int)lroundf((x0 - MX0) / GSP), iz = (int)lroundf((z0 - MZ0) / GSP), st = (int)lroundf(sz / GSP);
@@ -5243,15 +5398,23 @@ static GCV gNear[(GNB * 8 + 1) * (GNB * 8 + 1)]; static int gNearStamp[(GNB * 8 
 static void drawGround() {
     float cx = camPos.x, cz = camPos.z;
     int bx = (int)floorf(cx / 2), bz = (int)floorf(cz / 2);
-    // far ring: 4 m cells out to ~120 m (drawn first, finer rings go on top)
+    // horizon ring: 16 m cells out to ~480 m, so the field really does go on and on
+    { int fx = (int)floorf(cx / 16), fz = (int)floorf(cz / 16);
+      for (int j = -30; j < 30; j++) for (int i = -30; i < 30; i++) {
+          if (abs(i) < 11 && abs(j) < 11) continue;
+          float x0 = (fx + i) * 16.0f, z0 = (fz + j) * 16.0f;
+          if (!sphereVis(v3(x0 + 8, terrainH(x0 + 8, z0 + 8) , z0 + 8), 17.0f, 1e9f)) continue;
+          gBias = 6.0f; groundBlock(x0, z0, 16); gBias = 0;
+      } }
+    // far ring: 4 m cells out to ~184 m (drawn first, finer rings go on top)
     { int fx = (int)floorf(cx / 4), fz = (int)floorf(cz / 4);
-      int FR = (int)lerpf(30, 14, forestness(cx, cz));   // the mist hides the far ground in the woods
+      int FR = 46;
       for (int j = -FR; j < FR; j++) for (int i = -FR; i < FR; i++) {
           float x0 = (fx + i) * 4.0f, z0 = (fz + j) * 4.0f;
           if (x0 < MX0 || z0 < MZ0 || x0 + 4 > MX1 || z0 + 4 > MZ1) continue;
           if (sq(i + 0.5f) + sq(j + 0.5f) > (FR + 1) * (FR + 1)) continue;
           if (abs(i) < 6 && abs(j) < 6) continue;   // the mid ring covers this (with overlap, so no gaps)
-          if (!sphereVis(v3(x0 + 2, 0, z0 + 2), 2.9f, 1e9f)) continue;
+          if (!sphereVis(v3(x0 + 2, terrainH(x0 + 2, z0 + 2), z0 + 2), 3.4f, 1e9f)) continue;
           bool same = true; int m0 = groundMat(x0 + 1, z0 + 1);
           for (int k = 1; k < 4 && same; k++) if (groundMat(x0 + 1 + (k & 1) * 2, z0 + 1 + (k >> 1) * 2) != m0) same = false;
           if (same && m0 != 2) groundBlock(x0, z0, 4);
@@ -5262,7 +5425,7 @@ static void drawGround() {
         float x0 = (bx + i) * 2.0f, z0 = (bz + j) * 2.0f;
         if (x0 < MX0 || z0 < MZ0 || x0 + 2 > MX1 || z0 + 2 > MZ1) continue;
         if (i >= -GNB + 1 && i < GNB - 1 && j >= -GNB + 1 && j < GNB - 1) continue;
-        if (!sphereVis(v3(x0 + 1, 0, z0 + 1), 1.5f, 1e9f)) continue;
+        if (!sphereVis(v3(x0 + 1, terrainH(x0 + 1, z0 + 1), z0 + 1), 2.0f, 1e9f)) continue;
         groundBlock(x0, z0, 2);
     }
     // near ring: 50 cm cells with shared, cached corners
@@ -5271,14 +5434,49 @@ static void drawGround() {
     for (int j = 0; j < GNB * 2; j++) for (int i = 0; i < GNB * 2; i++) {
         float x0 = (bx - GNB + i) * 2.0f, z0 = (bz - GNB + j) * 2.0f;
         if (x0 < MX0 || z0 < MZ0 || x0 + 2 > MX1 || z0 + 2 > MZ1) continue;
-        if (!sphereVis(v3(x0 + 1, 0, z0 + 1), 1.5f, 1e9f)) continue;
+        if (!sphereVis(v3(x0 + 1, terrainH(x0 + 1, z0 + 1), z0 + 1), 2.0f, 1e9f)) continue;
         for (int b = 0; b < 4; b++) for (int a = 0; a < 4; a++) {
             int ci = i * 4 + a, cj = j * 4 + b;
             groundCell(x0 + a * 0.5f, z0 + b * 0.5f, 0.5f, corner(ci, cj), corner(ci + 1, cj), corner(ci + 1, cj + 1), corner(ci, cj + 1));
         }
     }
 }
-// ---------- night sky ----------
+// ---------- tall grass: crossed blade cards scattered round you (they go in the sorted ground list, so hills hide them properly) ----------
+static void drawTufts() {
+    struct Tier { float R, cell, scale; int skip; };
+    static const Tier T[2] = {{24.0f, 1.15f, 1.0f, 0}, {70.0f, 3.2f, 2.6f, 22}};
+    for (int tr = 0; tr < 2; tr++) {
+        const float R = T[tr].R, C = T[tr].cell; int n = (int)(R / C) + 1; int ci = (int)floorf(camPos.x / C), cj = (int)floorf(camPos.z / C);
+        for (int j = -n; j <= n; j++) for (int i = -n; i <= n; i++) {
+            int gi = ci + i, gj = cj + j; float h1 = hash2(gi, gj, 901 + tr);
+            if (h1 > 0.86f) continue;
+            float x = (gi + hash2(gi, gj, 902 + tr)) * C, z = (gj + hash2(gi, gj, 903 + tr)) * C;
+            float dx = x - camPos.x, dz = z - camPos.z, d2 = dx * dx + dz * dz; if (d2 > R * R) continue;
+            if (tr && d2 < T[tr].skip * T[tr].skip) continue;
+            if (x > -10 && x < 36 && z > -4 && z < 150) continue;   // the mown range lane has no tall grass
+            if (x < MX0 + 2 || x > MX1 - 2 || z < MZ0 + 2 || z > MZ1 - 2) continue;
+            float vz = dx * camF.x + dz * camF.z; if (vz < -3.0f && d2 > 16) continue;   // behind you
+            if (vz > 0 && d2 > 36) { float cr = fabsf(dx * camR.x + dz * camR.z); if (cr > vz * 1.9f + 4) continue; }
+            float d = sqrtf(d2), y = terrainH(x, z);
+            float s = T[tr].scale * (0.75f + 0.65f * hash2(gi, gj, 904 + tr)), hw = 0.42f * s, hh = 0.62f * s;
+            float fade = d > R * 0.78f ? 1 - (d - R * 0.78f) / (R * 0.22f) : 1.0f;
+            float amb = groundAmb(x, z); V3 lc = AMBC * (amb * 0.95f);
+            float cx0 = x / 3.0f, cz0 = z / 3.0f; float dry = smooth(0.52f, 0.82f, 0.5f + 0.5f * sinf(x * 0.0123f + z * 0.0191f + 2.0f) * sinf(z * 0.0071f - x * 0.0043f + 1.0f)); (void)cx0; (void)cz0;
+            V3 tint = v3(1.0f + 0.35f * dry, 1.0f + 0.08f * dry, 1.0f - 0.3f * dry) * (0.85f + 0.3f * hash2(gi, gj, 905 + tr));
+            float f = fogAt(d, FOG_RANGE * 0.7f + camFog * 0.2f);
+            float a0 = hash2(gi, gj, 906 + tr) * PI;
+            for (int q = 0; q < 2; q++) {
+                float a = a0 + q * 1.5708f; V3 ax = v3(cosf(a), 0, sinf(a)) * hw;
+                V3 pa = v3(x, y - 0.03f, z) - ax, pb = v3(x, y - 0.03f, z) + ax, pc = pb + v3(0, hh, 0), pd = pa + v3(0, hh, 0);
+                V3 lt_ = mulv(lc, tint); V3 cb = lt_ * 0.42f, ct = lt_;
+                auto vtx = [&](V3 p, V3 c, float u, float v) { V3 vp = toView(p); return mkcv(vp, atU(T_FOREST, u), atV(T_FOREST, v), c.x * f + FOGC.x * (1 - f), c.y * f + FOGC.y * (1 - f), c.z * f + FOGC.z * (1 - f), fade); };
+                CV c0 = vtx(pa, cb, 0, 1), c1 = vtx(pb, cb, 1, 1), c2 = vtx(pc, ct, 1, 0), c3 = vtx(pd, ct, 0, 0);
+                emit(L0, c0, c1, c2, 0, -1.2f); emit(L0, c0, c2, c3, 0, -1.2f);
+            }
+        }
+    }
+}
+// ---------- sky ----------
 static std::vector<OutTri> LS;
 static V3 stars[140]; static float starB[140];
 static void initSky() { sr_ = 99; for (int i = 0; i < 140; i++) { V3 d; do { d = v3(wn(), wn() * 0.5f + 0.5f, wn()); } while (len(d) > 1 || d.y < 0.06f); stars[i] = norm(d); starB[i] = 0.25f + 0.75f * sq(wn() * 0.5f + 0.5f); } }
@@ -5288,28 +5486,46 @@ static void spriteTo(std::vector<OutTri>& out, V3 vc, float size, int tile, V3 c
                mkcv(vc + ax + ay, atU(tile, 1), atV(tile, 0), col.x, col.y, col.z, alpha), mkcv(vc - ax + ay, atU(tile, 0), atV(tile, 0), col.x, col.y, col.z, alpha)};
     emit(out, q[0], q[1], q[2], mode, 0); emit(out, q[0], q[2], q[3], mode, 0);
 }
+static void spriteTo2(std::vector<OutTri>& out, V3 vc, float sx, float sy, int tile, V3 col, float alpha, int mode) {
+    if (vc.z < 0.05f) return; V3 ax = v3(sx, 0, 0), ay = v3(0, sy, 0);
+    CV q[4] = {mkcv(vc - ax - ay, atU(tile, 0), atV(tile, 1), col.x, col.y, col.z, alpha), mkcv(vc + ax - ay, atU(tile, 1), atV(tile, 1), col.x, col.y, col.z, alpha),
+               mkcv(vc + ax + ay, atU(tile, 1), atV(tile, 0), col.x, col.y, col.z, alpha), mkcv(vc - ax + ay, atU(tile, 0), atV(tile, 0), col.x, col.y, col.z, alpha)};
+    emit(out, q[0], q[1], q[2], mode, 0); emit(out, q[0], q[2], q[3], mode, 0);
+}
 static void drawSky() {
     LS.clear();
-    // horizon glow: the sky is a touch lighter near the treeline
-    const float R = 400; const int N = 20; const float HY[4] = {-60, 0, 70, 220}; const V3 HC[4] = {FOGC, FOGC * 1.1f, FOGC * 0.55f, v3(0.012f, 0.016f, 0.03f)};
+    // a sunset dome: hot orange at the horizon, rose, violet, then deep blue overhead; extra warmth round the sun
+    const float R = 700; const int N = 36; const int NB = 7;
+    const float HY[NB] = {-160, 0, 38, 105, 230, 470, 2200};
+    const V3 HC[NB] = {FOGC * 0.9f, FOGC, v3(1.0f, 0.62f, 0.34f), v3(0.86f, 0.43f, 0.44f), v3(0.42f, 0.30f, 0.58f), v3(0.13f, 0.17f, 0.42f), v3(0.04f, 0.07f, 0.24f)};
+    const float GW_[NB] = {0.0f, 0.5f, 1.0f, 0.55f, 0.18f, 0.0f, 0.0f};
+    float sa = atan2f(MOONDIR.z, MOONDIR.x);
     for (int i = 0; i < N; i++) {
         float a0 = 2 * PI * i / N, a1 = 2 * PI * (i + 1) / N;
         V3 d0 = v3(cosf(a0), 0, sinf(a0)) * R, d1 = v3(cosf(a1), 0, sinf(a1)) * R;
-        for (int k = 0; k < 3; k++) {
+        float g0 = powf(std::max(0.0f, cosf(a0 - sa)), 3.0f), g1 = powf(std::max(0.0f, cosf(a1 - sa)), 3.0f);
+        for (int k = 0; k < NB - 1; k++) {
             V3 p[4] = {camPos + d0 + v3(0, HY[k], 0), camPos + d1 + v3(0, HY[k], 0), camPos + d1 + v3(0, HY[k + 1], 0), camPos + d0 + v3(0, HY[k + 1], 0)};
-            CV c[4]; for (int j = 0; j < 4; j++) { V3 cc = HC[k + (j >= 2)]; c[j] = mkcv(toView(p[j]), atU(T_WHITE, 0.5f), atV(T_WHITE, 0.5f), cc.x, cc.y, cc.z, 1); }
+            CV c[4]; for (int j = 0; j < 4; j++) { int kk = k + (j >= 2); V3 cc = HC[kk] + v3(0.55f, 0.28f, 0.05f) * (GW_[kk] * (j == 0 || j == 3 ? g0 : g1)); c[j] = mkcv(toView(p[j]), atU(T_WHITE, 0.5f), atV(T_WHITE, 0.5f), cc.x, cc.y, cc.z, 1); }
             emit(LS, c[0], c[1], c[2], 0, 0); emit(LS, c[0], c[2], c[3], 0, 0);
         }
     }
-    for (int i = 0; i < 140; i++) {
-        V3 vc = dirToView(stars[i]) * 300.0f; if (vc.z < 1) continue;
-        float tw = 0.75f + 0.25f * sinf(tNow * (1.3f + (i % 7)) + i);
-        spriteTo(LS, vc, 0.35f + 0.35f * starB[i], T_GLOW, v3(0.8f, 0.85f, 1.0f) * (starB[i] * tw), 1, 1);
+    V3 sv = dirToView(norm(MOONDIR)) * 600.0f;
+    spriteTo(LS, sv, 330, T_GLOW, v3(1.0f, 0.42f, 0.14f) * 0.55f, 1, 1);
+    spriteTo(LS, sv, 120, T_GLOW, v3(1.0f, 0.62f, 0.28f) * 0.8f, 1, 1);
+    spriteTo(LS, sv, 40, T_GLOW, v3(1.0f, 0.85f, 0.55f), 1, 1);
+    spriteTo(LS, sv, 15, T_GLOW, v3(1.0f, 0.97f, 0.88f), 1, 1);
+    // long streaky clouds catching the light from below
+    for (int i = 0; i < 22; i++) {
+        float az = hash2(i, 5, 801) * 2 * PI, el = 0.07f + 0.5f * hash2(i, 6, 802) * hash2(i, 6, 802) + 0.03f * i / 22.0f;
+        V3 d = norm(v3(cosf(az) * cosf(el), sinf(el), sinf(az) * cosf(el)));
+        V3 vc = dirToView(d) * 600.0f; if (vc.z < 1) continue;
+        float nearSun = std::max(0.0f, dot(d, norm(MOONDIR)));
+        V3 col = lerp3(v3(0.55f, 0.32f, 0.5f), v3(1.0f, 0.55f, 0.3f), 0.25f + 0.75f * nearSun) * (0.3f + 0.4f * hash2(i, 7, 803));
+        float w = 70 + 120 * hash2(i, 8, 804);
+        spriteTo2(LS, vc, w, w * (0.07f + 0.05f * hash2(i, 9, 805)), T_GLOW, col, 1, 1);
+        spriteTo2(LS, vc + v3(w * 0.3f, w * 0.03f, 0), w * 0.6f, w * 0.05f, T_GLOW, col * 0.8f, 1, 1);
     }
-    V3 mv = dirToView(norm(MOONDIR)) * 300.0f;
-    spriteTo(LS, mv, 55, T_GLOW, v3(0.10f, 0.12f, 0.17f), 1, 1);
-    spriteTo(LS, mv, 16, T_GLOW, v3(0.22f, 0.25f, 0.32f), 1, 1);
-    spriteTo(LS, mv, 6.0f, T_MOON, v3(0.82f, 0.86f, 0.95f), 1, 0);
     flushList(LS);
 }
 // ---------- forest mist ----------
@@ -5330,7 +5546,7 @@ static void drawWorld() {
     camFog = fogDens(camPos.x, camPos.z);
     updateObjVis();
     drawSky();
-    { DT0 drawGround(); DT1(4) }
+    { DT0 drawGround(); drawTufts(); DT1(4) }
     DT0
     wcv.resize(wv.size()); wpv.resize(wv.size());
     {
@@ -5410,6 +5626,13 @@ static void drawWorld() {
         else if (q.type == 3) emitSprite(q.p, q.size, T_GLOW, v3(0.4f, 0.02f, 0.02f), 0.9f, 0, -0.03f, q.rot);
         else emitSprite(q.p, q.size, T_WHITE, q.col, 1, 0, -0.03f, q.rot);
     }
+    for (Tracer& tr : tracers) {   // enemy sniper rounds: a hot streak that fades
+        tr.t -= 1.0f / 60.0f; if (tr.t <= 0) continue; float k = tr.t / 0.45f; V3 dv = tr.b - tr.a; float L = len(dv);
+        int nseg = std::min(40, (int)(L / 4) + 6);
+        for (int i = 0; i <= nseg; i++) { V3 q = tr.a + dv * ((float)i / nseg); float d = std::max(len(q - camPos), 0.6f);
+            emitSprite(q, 0.02f + d * 0.0016f, T_GLOW, v3(1.0f, 0.78f, 0.4f), 0.5f * k, 1, -0.05f); }
+    }
+    tracers.erase(std::remove_if(tracers.begin(), tracers.end(), [](const Tracer& t) { return t.t <= 0; }), tracers.end());
     for (const Bullet& bl : bullets) {   // the visible round: a hot tip and a fading tracer that follows its arc
         int cnt = std::min(bl.nt, 16); V3 prev = bl.p;
         for (int k = 0; k <= cnt; k++) {
@@ -5433,13 +5656,13 @@ static void drawWorld() {
         if (frand() < 0.15f) spawnParticle(0, campfire + v3(frand2() * 0.15f, 0.25f, frand2() * 0.15f), v3(frand2() * 0.3f, 1.2f + frand(), frand2() * 0.3f), 1.2f, 0.008f, v3(1, 0.5f, 0.15f));
     }
     for (int i = 0; i < 18; i++) {
-        const Mist& m = mist[i]; float fk = forestness(m.p.x, m.p.z) * 0.8f + 0.2f;
+        const Mist& m = mist[i]; float fk = forestness(m.p.x, m.p.z) * 0.8f;
         V3 lc = lightAt(m.p, norm(camPos - m.p), true); float d = len(m.p - camPos);
         float a = 0.09f * fk * smooth(1.5f, 4.0f, d) * (1 - smooth(11, 16, d));
         if (a < 0.005f) continue;
         emitSprite(m.p, m.s, T_SMOKE, lc * 1.6f + FOGC * 3.0f, a, 0, 0.5f, m.ph * 0.05f + i);
     }
-    { DT0 flushList(L0); flushList(L1);
+    { DT0 sortScale = 90.0f; sortOff = 5.0f; sortFlush(L0); sortScale = 150.0f; flushList(L1);
     sortFlush(L2); DT1(5) }
 }
 
@@ -5557,12 +5780,13 @@ static void resetGame() {
     player = v3(10.0f, 0, 6.4f); pvel = v3(0, 0, 0); yaw = 0; pitch = 0;
     hp = 100; dead = false; deadT = 0; hurtFlash = 0;
     zombies.clear(); casings.clear(); mags.clear(); parts.clear(); dsnds.clear();
-    kills = 0; hordeOn = false; hordeT = 3; moverMode = 1;
+    kills = 0; hordeOn = false; hordeT = 3; herdT = 6; moverMode = 1; tracers.clear(); sniperWarnT = 0;
     resetTargets();
     while (pickups.size() > basePickups) pickups.pop_back();
     for (Pickup& p : pickups) { p.taken = false; p.p = p.home; p.v = v3(0, 0, 0); p.yaw = p.homeYaw; p.yawv = 0; if (p.type < 10) p.amount = AMMO_BOX[p.type]; }
     navPX = navPZ = -1;
-    showMsg("GUNS ON THE TABLE BEHIND YOU. STAY OUT OF THE TREES.");
+    spawnSnipers(8); spawnHerd(95, 125);
+    showMsg("GUNS ON THE TABLE BEHIND YOU. THE FIELD IS NOT SAFE AT SUNSET.");
 }
 
 // ===================================================================
@@ -5587,6 +5811,7 @@ int main(int argc, char* argv[]) {
     buildMap();
     buildBoxGrid();
     bakeLighting();
+    initTerrain();
     bakeGround();
     finishObjects();
     initSky();
@@ -5735,7 +5960,7 @@ int main(int argc, char* argv[]) {
         float sp = pitch + camPitchKick * 0.035f + shake * 0.03f * sinf(tNow * 70) + scopeSway * 0.004f * sinf(tNow * 1.1f);
         float sy = yaw + shake * 0.022f * sinf(tNow * 53) + scopeSway * 0.005f * sinf(tNow * 0.8f + 1);
         float deadDrop = dead ? smooth(0, 1.2f, deadT) : 0;
-        camPos = v3(player.x + sinf(bobPh) * 0.022f * moveAmt * cosf(yaw), 1.66f - fabsf(cosf(bobPh)) * 0.035f * moveAmt - deadDrop * 1.2f, player.z - sinf(bobPh) * 0.022f * moveAmt * sinf(yaw));
+        camPos = v3(player.x + sinf(bobPh) * 0.022f * moveAmt * cosf(yaw), terrainH(player.x, player.z) + 1.66f - fabsf(cosf(bobPh)) * 0.035f * moveAmt - deadDrop * 1.2f, player.z - sinf(bobPh) * 0.022f * moveAmt * sinf(yaw));
         camF = v3(sinf(sy) * cosf(sp), sinf(sp), cosf(sy) * cosf(sp));
         V3 r0 = v3(cosf(sy), 0, -sinf(sy)), u0 = v3(-sinf(sy) * sinf(sp), cosf(sp), -cosf(sy) * sinf(sp));
         float rl = camRoll + deadDrop * 1.2f;
@@ -5901,10 +6126,10 @@ int main(int argc, char* argv[]) {
             if (stamina < 0.999f) { fillRect(40 * u, cy + rr + 56 * u, 260 * u, 6 * u, 0, 0, 0, 120); fillRect(40 * u, cy + rr + 56 * u, 260 * u * stamina, 6 * u, 150, 190, 230, 190); }
         }
         if (ZOMBIES) {
-            char b[64]; int alive = 0; for (auto& z : zombies) if (z.state != 2) alive++;
+            char b[72]; int alive = 0, snp = 0; for (auto& z : zombies) if (z.state != 2) { if (z.sniper) snp++; else alive++; }
             if (hordeOn) snprintf(b, sizeof b, "HORDE ON   %d CLOSE   KILLS %d", alive, kills);
-            else if (inForest(player)) snprintf(b, sizeof b, "YOU'RE IN THE WOODS   KILLS %d", kills);
-            else if (alive) snprintf(b, sizeof b, "%d STILL COMING   KILLS %d", alive, kills);
+            else if (inForest(player)) snprintf(b, sizeof b, "OUT IN THE FIELD   KILLS %d", kills);
+            else if (alive) snprintf(b, sizeof b, "%d STILL COMING   %d SNIPERS   KILLS %d", alive, snp, kills);
             else snprintf(b, sizeof b, "RANGE IS HOT   KILLS %d", kills);
             drawText(b, W * 0.5f, 24 * u, 2.8f * u, 225, 215, 200, 200, 1);
         }
