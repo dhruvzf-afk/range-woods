@@ -1597,6 +1597,7 @@ static float yaw = 0, pitch = 0;
 static bool flashOn = false;
 static V3 flashPos, flashDir;
 static float muzzleT = 0;
+static bool gCarryOn = false; static V3 gCarryPos;   // where the hand holds the shell / round it is feeding
 static V3 muzzleW;
 static V3 lcol[NL];
 
@@ -4562,6 +4563,10 @@ static void fireWeapon() {
     gun.recoilZ.v += D.kickZ; gun.roll.v += frand2() * D.kickRoll; gun.recoilX.v += frand2() * D.kickP * 0.25f;
     camPitchV += D.camKick * (1 - 0.3f * a); shake = std::max(shake, curW == W_SN ? 0.5f : (curW == W_SG || curW == W_DE || curW == W_M24 ? 0.4f : 0.24f)); mbKick = std::max(mbKick, curW == W_M4 || is9mm(curW) ? 0.16f : 0.34f);
     lookPitchKick += D.climb * (0.8f + frand() * 0.4f); lookYawKick += frand2() * D.climb * 0.45f;
+    {   // harder hitting: an extra punch up through the gun, back into the shoulder and through the camera
+        float hard = (curW == W_M4 || is9mm(curW)) ? 0.6f : 0.4f;
+        gun.recoilP.v += D.kickP * hard * (1 - 0.4f * a); gun.recoilZ.v += D.kickZ * 0.9f; gun.roll.v += frand2() * D.kickRoll * 0.6f;
+        camPitchV += D.camKick * 0.7f; lookPitchKick += D.climb * 0.3f; gun.swayY.v -= 0.9f * (1 - 0.6f * a); }
     gun.flash = 1; gun.flashRot = frand() * 6.28f; muzzleT = (curW == W_M4 || is9mm(curW)) ? 0.7f : 1.2f;
     float sp = lerpf(D.spreadHip, D.spreadAds, a) * (1 + moveAmt * 0.8f);
     for (int i = 0; i < D.pellets; i++) {
@@ -4724,6 +4729,7 @@ static GunPose computePose() {
     V3 hp = D.hipPos; float hyaw = D.hipYaw, hpit = D.hipPitch, hroll = D.hipRoll;
     P.pos = lerp3(hp, v3(0, 0, D.adsDist), a); P.yaw = lerpf(hyaw, 0, a); P.pitch = lerpf(hpit, 0, a); P.roll = lerpf(hroll, 0, a);
     P.pivot = lerp3(D.pivot, D.sight, a); P.swing = 0;
+    { float arc = sinf(PI * clampf(a, 0, 1)); P.roll += arc * 0.07f; P.pos.y -= arc * 0.016f; P.pos.x += arc * 0.012f; P.pitch += arc * 0.03f; }   // the gun swings in on an arc, like a body-cam scope-in
     V3 ip = v3(0, -0.005f, D.inspDist);
     P.pos = lerp3(P.pos, ip, s); P.yaw = lerpf(P.yaw, -PI / 2 + gun.inspYaw, s); P.pitch = lerpf(P.pitch, gun.inspPitch, s); P.pivot = lerp3(P.pivot, D.centre, s);
     float sw = 0, rp = 0, rr = 0, ry = 0; V3 ro = v3(0, 0, 0);
@@ -4777,7 +4783,7 @@ static GunPose computePose() {
     float notIns = 1 - s, adsK = 1 - 0.8f * a;
     P.yaw += (gun.swayX.x + gun.recoilX.x * 0.02f) * notIns * adsK; P.pitch += gun.swayY.x * notIns * adsK;
     P.pos.x += gun.swayX.x * 0.06f * notIns * adsK; P.pos.y += gun.swayY.x * 0.05f * notIns * adsK;
-    P.pitch += gun.recoilP.x * (isHandgun(curW) ? 1.0f : 0.6f); P.pos.z -= gun.recoilZ.x * 0.06f; P.pos.y += gun.recoilZ.x * 0.012f; P.roll += gun.roll.x;
+    P.pitch += gun.recoilP.x * (isHandgun(curW) ? 1.1f : 0.8f); P.pos.z -= gun.recoilZ.x * 0.085f; P.pos.y += gun.recoilZ.x * 0.012f; P.roll += gun.roll.x;
     { float fl = gun.flash * notIns * (1 - a * 0.4f); P.roll += sinf(tNow * 93) * 0.014f * fl; P.pitch += sinf(tNow * 71 + 1) * 0.008f * fl; P.pos.x += sinf(tNow * 83) * 0.0022f * fl; P.pos.y += sinf(tNow * 67) * 0.0018f * fl; }   // the gun rattles in the hands while it fires
     P.pos.x += sinf(bobPh) * 0.009f * moveAmt * notIns * adsK; P.pos.y -= fabsf(cosf(bobPh)) * 0.011f * moveAmt * notIns * adsK;
     P.roll += sinf(bobPh) * 0.02f * moveAmt * notIns * adsK;
@@ -4811,7 +4817,7 @@ static void updateGun(float dt, float lookDX, float lookDY) {
     bool canAim = gun.aiming && !busy() && !gun.inspecting && !dead;
     if (isBolt(curW) && gun.act == 2) canAim = gun.aiming;
     if (gun.aiming) runOn = false;
-    gun.ads.step(canAim ? 1.0f : 0.0f, 170, 24, dt);
+    gun.ads.step(canAim ? 1.0f : 0.0f, 190, 17, dt);   // a touch of overshoot: the gun snaps up to the eye
     gun.swap.step(gun.act == 3 && gun.actT < 0.28f ? 1.0f : 0.0f, 260, 30, dt);
     bool away = (gun.act == 1 && !isPistol(curW)) || gun.reloadState || (curW == W_M4 && gun.act == 3);
     gun.leftAway.step(away ? 1.0f : 0.0f, 120, 20, dt);
@@ -4838,7 +4844,7 @@ static void renderWeapon() {
     NEARZ = (isHandgun(curW) || gun.inspecting) ? 0.02f : lerpf(0.11f, 0.04f, gun.ads.x);   // the stock leaves the frame cleanly
     M3 I = mident(); V3 Z = v3(0, 0, 0);
     M3 Rl; V3 tl;
-    float handK = 1 - smooth(0.2f, 0.6f, gun.inspect.x);
+    float handK = 1 - smooth(0.2f, 0.6f, gun.inspect.x); gCarryOn = false;
     if (isRevolver(curW)) {
         bool open = P.swing > 0.25f, sw = curW == W_SW;
         int ps[5] = {GP_FRAME, GP_CYL, GP_CRANE, GP_HAMMER, GP_TRIGGER}, ds[5] = {GP_SWFRAME, GP_SWCYL, GP_SWCRANE, GP_SWHAM, GP_SWTRIG};
@@ -4855,6 +4861,8 @@ static void renderWeapon() {
             float k = gun.shellK; V3 pos;
             if (k < 0.5f) pos = lerp3(v3(-0.01f, -0.10f, 0.01f), v3(0, -0.03f, 0.03f), smooth(0, 0.5f, k));
             else pos = lerp3(v3(0, -0.03f, 0.03f), v3(0, 0.004f, 0.11f), smooth(0.5f, 0.95f, k));
+            pos = pos + v3(-0.085f, -0.13f, -0.02f) * (1 - smooth(0, 0.28f, k));   // fetched from the pouch, carried up in the left hand
+            gCarryOn = true; gCarryPos = pos;
             M3 sr = rotX(-0.4f * (1 - smooth(0.3f, 0.6f, k)));
             drawGPart(GP_SGSHELL, sr, pos, R, P.pos, P.pivot, LG, -0.002f);
         }
@@ -4880,6 +4888,8 @@ static void renderWeapon() {
             float k = gun.shellK; V3 pos;
             if (k < 0.55f) pos = lerp3(v3(0.075f, M24_BB + 0.05f, -0.03f), v3(0.006f, M24_BB + 0.016f, 0.005f), smooth(0, 0.55f, k));
             else pos = lerp3(v3(0.006f, M24_BB + 0.016f, 0.005f), v3(0, M24_BB - 0.004f, 0.008f), smooth(0.55f, 0.95f, k));
+            pos = pos + v3(0.07f, -0.12f, -0.02f) * (1 - smooth(0, 0.3f, k));   // from the ammo pouch
+            gCarryOn = true; gCarryPos = pos;
             M3 rr2 = mmul(rotZ(0.6f * (1 - smooth(0.3f, 0.6f, k))), rotX(0.15f * (1 - k)));
             drawGPart(GP_M24ROUND, rr2, pos, R, P.pos, P.pivot, LG, -0.002f);
         }
@@ -4902,7 +4912,7 @@ static void renderWeapon() {
         if (curW == W_M24 && gun.toBolt.x > 0.01f) {
             M3 br; V3 bt; rotAbout(rotZ(1.2f * gun.boltRot), v3(0, M24_BB, 0), br, bt); bt.z -= 0.095f * gun.bolt;
             V3 knob = mapply(br, v3(0.05f, M24_BB - 0.03f, -0.094f)) + bt + v3(0.012f, -0.02f, -0.03f);
-            if (gun.act == 1 && gun.actStage == 1) knob = v3(0.07f, M24_BB + 0.0f, -0.05f) + v3(0, 0.02f * sinf(PI * clampf(gun.shellK, 0, 1)), 0.03f * clampf(gun.shellK, 0, 1));
+            if (gun.act == 1 && gun.actStage == 1) { if (gCarryOn) knob = gCarryPos + v3(0.012f, -0.03f, -0.035f); else knob = v3(0.07f, M24_BB + 0.0f, -0.05f); }
             rp = lerp3(rp, knob, gun.toBolt.x);
         }
         rp.y -= (1 - handK) * 0.3f;
@@ -4923,6 +4933,22 @@ static void renderWeapon() {
             else { float k = smooth(tSeat + 0.08f * sc, tSeat + 0.3f * sc, T); lp = lerp3(holdMag, LH[curW], k); lu = lerp3(-Tg, LU[curW], k); }
         }
         lp = lp + v3(-0.08f, -0.22f, -0.15f) * gun.leftAway.x; lp.y -= (1 - handK) * 0.4f;
+        if (curW == W_SG && gun.act == 1 && gCarryOn) lp = gCarryPos + v3(-0.02f, -0.03f, -0.012f);   // fingers around the shell
+        if ((curW == W_M4 || curW == W_SN) && gun.act == 1) {   // support hand: pull the old mag, fetch a fresh one, drive it home, (charge)
+            bool sn = curW == W_SN; float sc = sn ? 1.25f : 1.0f, T = gun.actT, tOut = 0.32f * sc, tIn0 = 0.62f * sc, tSeat = 1.12f * sc;
+            V3 top = sn ? v3(0, -0.006f, 0.075f) : v3(0, -0.005f, 0.056f), base0 = top + v3(0, -0.125f, 0.0f), pouch = v3(-0.12f, -0.27f, 0.0f), h;
+            if (T < tOut - 0.1f * sc) h = lerp3(LH[curW], base0, smooth(0, tOut - 0.1f * sc, T));
+            else if (T < tOut) h = base0;
+            else if (T < tIn0 - 0.1f * sc) h = lerp3(base0, pouch, smooth(tOut, tIn0 - 0.1f * sc, T));
+            else if (T < tIn0) h = pouch;
+            else if (T < tSeat + 0.08f * sc) h = top + v3(0, -0.125f, 0) + gun.magOff;
+            else h = lerp3(top + v3(0, -0.125f, 0), LH[curW], smooth(tSeat + 0.08f * sc, tSeat + 0.3f * sc, T));
+            if (!sn && gun.emptyReload && T > 1.2f) {   // reach over and slap the charging handle
+                V3 chp = v3(0, 0.1f, -0.06f - 0.075f * gun.charge); float kk = smooth(1.2f, 1.34f, T) * (1 - smooth(1.6f, 1.72f, T));
+                h = lerp3(h, chp, kk);
+            }
+            lp = h;
+        }
         drawGPart(GP_HANDL, basisUp(lu), lp, R, P.pos, P.pivot, LG, 0);
     }
     NEARZ = 0.05f;
@@ -5686,8 +5712,8 @@ int main(int argc, char* argv[]) {
         float strafe = dot(pvel, rt) / RUN_SPEED;
         camRoll += (-strafe * 0.045f - clampf(turnRate, -4, 4) * 0.012f + sinf(bobPh) * 0.012f * moveAmt - camRoll) * std::min(1.0f, dt * 7);
         float scopeSway = (isScoped(curW) ? gun.ads.x : 0) * 1.0f;
-        float sp = pitch + camPitchKick * 0.035f + shake * 0.02f * sinf(tNow * 70) + scopeSway * 0.004f * sinf(tNow * 1.1f);
-        float sy = yaw + shake * 0.015f * sinf(tNow * 53) + scopeSway * 0.005f * sinf(tNow * 0.8f + 1);
+        float sp = pitch + camPitchKick * 0.035f + shake * 0.03f * sinf(tNow * 70) + scopeSway * 0.004f * sinf(tNow * 1.1f);
+        float sy = yaw + shake * 0.022f * sinf(tNow * 53) + scopeSway * 0.005f * sinf(tNow * 0.8f + 1);
         float deadDrop = dead ? smooth(0, 1.2f, deadT) : 0;
         camPos = v3(player.x + sinf(bobPh) * 0.022f * moveAmt * cosf(yaw), 1.5f - fabsf(cosf(bobPh)) * 0.045f * moveAmt - deadDrop * 1.2f, player.z - sinf(bobPh) * 0.022f * moveAmt * sinf(yaw));
         camF = v3(sinf(sy) * cosf(sp), sinf(sp), cosf(sy) * cosf(sp));
