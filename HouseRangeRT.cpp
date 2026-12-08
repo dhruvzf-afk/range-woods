@@ -195,9 +195,8 @@ static void drawFisheye(SDL_Texture* t, float k) {
             float r2 = nx * nx * 0.55f + ny * ny * 0.9f, f = (1 + k * 0.55f) / (1 + k * r2) * sc[c] * 1.12f;
             SDL_Vertex& q = vt[y * (GX + 1) + x];
             q.position.x = W * 0.5f + nx * f * W * 0.5f; q.position.y = H * 0.5f + ny * f * H * 0.5f;
-            q.color.r = 255; q.color.g = 255; q.color.b = 255; q.color.a = 255; q.tex_coord.x = u; q.tex_coord.y = v;
+            q.color.r = (Uint8)chan[c][0]; q.color.g = (Uint8)chan[c][1]; q.color.b = (Uint8)chan[c][2]; q.color.a = 255; q.tex_coord.x = u; q.tex_coord.y = v;
         }
-        SDL_SetTextureColorMod(t, (Uint8)chan[c][0], (Uint8)chan[c][1], (Uint8)chan[c][2]);
         SDL_RenderGeometry(ren, t, vt, (GX + 1) * (GY + 1), idx, GX * GY * 6);
     }
     SDL_SetTextureColorMod(t, 255, 255, 255); SDL_SetTextureBlendMode(t, old);
@@ -948,6 +947,7 @@ static int g_layer = 2, g_mode = 0;
 static float g_bias = 0;
 static bool g_insideCull = false;
 static float g_cell = 0.5f;   // largest lighting cell for boxes and cylinders
+static float g_baseY = 0;     // ground height under whatever is being built (castles and farms sit on flat pads)
 
 static int beginObj(bool cull) {
     Obj o; memset(&o, 0, sizeof o); o.x0 = o.z0 = o.y0 = 1e9f; o.x1 = o.z1 = o.y1 = -1e9f; o.cull = cull; o.vis = true; o.maxD = 1e9f;
@@ -1021,12 +1021,13 @@ static void addTriRaw(V3 a, V3 b, V3 c, V3 n, const Mat& m, float ua = 0.5f, flo
     addTriIdx(ia, ib, ic, n);
 }
 static void addBox(float x0, float y0, float z0, float x1, float y1, float z1, const Mat& m, int flags, int mask = 63, bool newObj = true) {
+    y0 += g_baseY; y1 += g_baseY;
     if (flags) { Box b = {x0, y0, z0, x1, y1, z1, flags}; boxes.push_back(b); }
     if (m.tile < 0) return;
     if (newObj) beginObj(true);
     float w = x1 - x0, h = y1 - y0, d = z1 - z0;
-    if (y0 < 0.005f) mask &= ~8;
-    if (y1 > CEIL - 0.005f) mask &= ~4;
+    if (y0 - g_baseY < 0.005f) mask &= ~8;
+    if (y1 - g_baseY > CEIL - 0.005f) mask &= ~4;
     if (mask & 1) addFace(v3(x1, y1, z0), v3(0, 0, 1), v3(0, -1, 0), d, h, v3(1, 0, 0), m, NAN, NAN, g_cell);
     if (mask & 2) addFace(v3(x0, y1, z1), v3(0, 0, -1), v3(0, -1, 0), d, h, v3(-1, 0, 0), m, NAN, NAN, g_cell);
     if (mask & 4) addFace(v3(x0, y1, z0), v3(1, 0, 0), v3(0, 0, 1), w, d, v3(0, 1, 0), m, NAN, NAN, g_cell);
@@ -1046,6 +1047,7 @@ static void addOBox(V3 c, V3 ax, V3 ay, V3 az, float hx, float hy, float hz, con
     }
 }
 static void addCylY(float cx, float cz, float r, float y0, float y1, int segN, const Mat& m, bool top = true, bool bot = false, bool newObj = true) {
+    y0 += g_baseY; y1 += g_baseY;
     if (newObj) beginObj(true);
     for (int i = 0; i < segN; i++) {
         float a0 = 2 * PI * i / segN, a1 = 2 * PI * (i + 1) / segN, am = (a0 + a1) * 0.5f;
@@ -1100,7 +1102,7 @@ static void addAmmo(float x, float y, float z, float yaw, int type = 0) {
     Pickup p = {v3(x, yy, z), v3(0, 0, 0), yaw, 0, false, type < 10 ? AMMO_BOX[type] : 0, frand() * 6, type, v3(x, yy, z), yaw}; pickups.push_back(p);
 }
 
-static const float MX0 = -100, MX1 = 250, MZ0 = -100, MZ1 = 250;   // world edges
+static const float MX0 = -250, MX1 = 450, MZ0 = -250, MZ1 = 450;   // world edges
 // ---------- shooting range objects ----------
 enum { RT_PAPER, RT_GONG, RT_POPPER, RT_MOVER };
 struct RTarget { int type; V3 home, pos; float w, h, r, L; float ang, angV, downT, dist, flutter; int nh, hh; float hu[40], hv[40]; };
@@ -1224,7 +1226,197 @@ static void buildRock(float x, float z, float s, float rnd) {
 }
 static void post(float x, float z, float hw, float h, const Mat& m, int fl = F_SOLID | F_AO) { addBox(x - hw, 0, z - hw, x + hw, h, z + hw, m, fl); }
 
+// ---------- terrain base + flat pads, castles and farm buildings ----------
+struct Site { float x, z, r, h; int type; };
+static std::vector<Site> sites;
+static float terrBase(float x, float z) {
+    float dx = std::max(std::max(-14.0f - x, 0.0f), x - 46.0f), dz = std::max(std::max(-14.0f - z, 0.0f), z - 160.0f);
+    float d = sqrtf(dx * dx + dz * dz);
+    float m = smooth(0, 38, d) * (0.7f + 0.5f * smooth(0, 150, d));
+    float h = 8.5f * sinf(x * 0.0165f + 1.3f) * sinf(z * 0.0135f + 0.4f) + 4.6f * sinf(x * 0.034f + z * 0.027f + 2.1f)
+            + 2.2f * sinf(x * 0.067f - z * 0.051f + 0.7f) + 1.2f * sinf(z * 0.093f + x * 0.041f + 4.0f) + 0.35f * sinf(x * 0.16f + z * 0.13f);
+    return h * m;
+}
+static float terrRaw(float x, float z) {
+    float h = terrBase(x, z);
+    for (const Site& p : sites) { float dx = x - p.x, dz = z - p.z, R = p.r + 34; if (dx * dx + dz * dz >= R * R) continue; float w = 1 - smooth(p.r, R, sqrtf(dx * dx + dz * dz)); h += (p.h - h) * w; }
+    return h;
+}
+static bool nearBoxes(float x, float z) {
+    if (x > -75 && x < 85 && z > -65 && z < 215) return true;
+    for (const Site& p : sites) { float dx = x - p.x, dz = z - p.z, R = p.r + 45; if (dx * dx + dz * dz < R * R) return true; }
+    return false;
+}
+static void planWorld() {
+    sites.clear();
+    const float CX[4] = {70, -170, 310, 200}, CZ[4] = {340, 230, 190, -140};
+    for (int i = 0; i < 4; i++) { Site s = {CX[i], CZ[i], 64, 0, 100 + i}; s.h = terrBase(s.x, s.z); sites.push_back(s); }
+    int placed = 0;
+    for (int t = 0; t < 4000 && placed < 20; t++) {
+        float x = MX0 + 40 + hash2(t, 1, 3001) * (MX1 - MX0 - 80), z = MZ0 + 40 + hash2(t, 2, 3002) * (MZ1 - MZ0 - 80);
+        if (x > -40 && x < 80 && z > -40 && z < 190) continue;
+        bool ok = true; for (const Site& p : sites) { float need = (p.type >= 100 ? p.r + 36 : p.r + 30); if (sq(x - p.x) + sq(z - p.z) < need * need) ok = false; }
+        if (!ok) continue;
+        Site s = {x, z, 17, terrBase(x, z), placed % 7}; sites.push_back(s); placed++;
+    }
+}
+struct Op { float a, b, y0, y1; };
+static void wallOpen(bool alongX, float a0, float a1, float c, float th, float h, const Mat& m, const std::vector<Op>& ops, int fl) {
+    auto B = [&](float p0, float p1, float y0, float y1) { if (p1 - p0 < 0.01f || y1 - y0 < 0.01f) return;
+        if (alongX) addBox(p0, y0, c, p1, y1, c + th, m, fl); else addBox(c, y0, p0, c + th, y1, p1, m, fl); };
+    float cur = a0;
+    for (const Op& o : ops) { B(cur, o.a, -3, h); B(o.a, o.b, -3, o.y0); B(o.a, o.b, o.y1, h); cur = o.b; }
+    B(cur, a1, -3, h);
+}
+static void coneRoof(float cx, float cz, float r, float y0, float h, int seg, const Mat& m) {
+    beginObj(true); y0 += g_baseY; V3 apex = v3(cx, y0 + h, cz);
+    for (int i = 0; i < seg; i++) {
+        float a0 = 2 * PI * i / seg, a1 = 2 * PI * (i + 1) / seg, am = (a0 + a1) * 0.5f;
+        V3 p0 = v3(cx + r * cosf(a0), y0, cz + r * sinf(a0)), p1 = v3(cx + r * cosf(a1), y0, cz + r * sinf(a1)), n = norm(v3(h * cosf(am), r, h * sinf(am)));
+        addTriRaw(apex, p1, p0, n, m, 0.5f, 0.05f, 0.9f, 0.95f, 0.1f, 0.95f);
+    }
+}
+// a house with windows, a door and a real pitched roof (ridge runs along x)
+static void gableHouse(float x0, float z0, float x1, float z1, float h, float rh, const Mat& wm, const Mat& rm, float doorW, float doorH, bool wide) {
+    const int FL = F_COL | F_OCC | F_SOLID | F_AO; float t = 0.32f, xc = (x0 + x1) * 0.5f;
+    std::vector<Op> front, back, side;
+    front.push_back({xc - doorW * 0.5f, xc + doorW * 0.5f, 0, doorH});
+    if (wide) { front.insert(front.begin(), {x0 + 1.5f, x0 + 2.7f, 1.0f, 2.1f}); front.push_back({x1 - 2.7f, x1 - 1.5f, 1.0f, 2.1f}); }
+    back.push_back({xc - 0.6f, xc + 0.6f, 1.0f, 2.1f});
+    float zc = (z0 + z1) * 0.5f; side.push_back({zc - 0.6f, zc + 0.6f, 1.0f, 2.1f});
+    wallOpen(true, x0, x1, z1 - t, t, h, wm, front, FL); wallOpen(true, x0, x1, z0, t, h, wm, back, FL);
+    wallOpen(false, z0 + t, z1 - t, x0, t, h, wm, side, FL); wallOpen(false, z0 + t, z1 - t, x1 - t, t, h, wm, side, FL);
+    addBox(x0, -0.5f, z0, x1, 0.06f, z1, mk(T_DWOOD, 0.5f, 0.4f, 0.3f, 1.5f), 0);
+    float ov = 0.45f, zm = (z0 + z1) * 0.5f, B = g_baseY; V3 a, b, d;
+    beginObj(true);
+    a = v3(x0 - ov, B + h, z1 + ov); b = a + v3(x1 - x0 + 2 * ov, 0, 0); d = v3(x0 - ov, B + h + rh, zm);
+    V3 nf = norm(v3(0, z1 + ov - zm, rh)); addRect(a, b, d, nf, rm, 2.0f); addRect(a + v3(0, -0.06f, 0), b + v3(0, -0.06f, 0), d + v3(0, -0.06f, 0), -nf, rm, 2.0f);
+    a = v3(x1 + ov, B + h, z0 - ov); b = a + v3(-(x1 - x0 + 2 * ov), 0, 0); d = v3(x1 + ov, B + h + rh, zm);
+    V3 nb = norm(v3(0, zm - (z0 - ov), -rh)); addRect(a, b, d, nb, rm, 2.0f); addRect(a + v3(0, -0.06f, 0), b + v3(0, -0.06f, 0), d + v3(0, -0.06f, 0), -nb, rm, 2.0f);
+    addTriRaw(v3(x0, B + h, z0), v3(x0, B + h, z1), v3(x0, B + h + rh, zm), v3(-1, 0, 0), wm, 0.1f, 0.9f, 0.9f, 0.9f, 0.5f, 0.05f);
+    addTriRaw(v3(x1, B + h, z1), v3(x1, B + h, z0), v3(x1, B + h + rh, zm), v3(1, 0, 0), wm, 0.1f, 0.9f, 0.9f, 0.9f, 0.5f, 0.05f);
+    addBox(x1 - 1.4f, h, z0 + 0.6f, x1 - 0.8f, h + rh + 0.9f, z0 + 1.2f, mk(T_BRICK, 0.5f, 0.42f, 0.38f, 1.5f), F_SOLID);   // chimney
+}
+static void buildCastle(const Site& S, int var) {
+    g_baseY = S.h; const int FL = F_COL | F_OCC | F_SOLID | F_AO;
+    Mat stone = mk(T_BRICK, 0.66f, 0.64f, 0.6f, 3.0f), stoneD = mk(T_BRICK, 0.52f, 0.5f, 0.48f, 3.0f), roof = mk(T_BRICK, 0.62f, 0.2f, 0.14f, 2.0f), wood = mk(T_DWOOD, 0.6f, 0.45f, 0.3f, 1.5f);
+    Mat iron = mk(T_BRUSH, 0.2f, 0.2f, 0.22f, 1.0f), cloth = (var & 1) ? mk(T_FABRIC, 0.12f, 0.15f, 0.5f, 1.0f) : mk(T_FABRIC, 0.75f, 0.1f, 0.1f, 1.0f), gold = mk(T_FABRIC, 0.8f, 0.65f, 0.15f, 1.0f), slit = mk(T_WHITE, 0.02f, 0.02f, 0.03f, -1);
+    float cx = S.x, cz = S.z; const float HS = 34, T = 3.2f; float H = 11 + var, oldCell = g_cell; g_cell = 3.0f;
+    // curtain walls (south one has the gate)
+    wallOpen(true, cx - HS - T * 0.5f, cx + HS + T * 0.5f, cz - HS - T * 0.5f, T, H, stone, std::vector<Op>{{cx - 4.5f, cx + 4.5f, 0, 8.5f}}, FL);
+    addBox(cx - HS - T * 0.5f, -3, cz + HS - T * 0.5f, cx + HS + T * 0.5f, H, cz + HS + T * 0.5f, stone, FL);
+    addBox(cx - HS - T * 0.5f, -3, cz - HS, cx - HS + T * 0.5f, H, cz + HS, stone, FL);
+    addBox(cx + HS - T * 0.5f, -3, cz - HS, cx + HS + T * 0.5f, H, cz + HS, stone, FL);
+    // battlements: outer merlons + low inner parapet
+    g_cell = 2.0f;
+    for (float u = -HS + 8; u <= HS - 8; u += 3.2f) {
+        if (fabsf(u) > 4.5f) addBox(cx + u, H, cz - HS - T * 0.5f, cx + u + 1.8f, H + 1.6f, cz - HS - T * 0.5f + 0.9f, stone, F_OCC | F_SOLID);
+        addBox(cx + u, H, cz + HS + T * 0.5f - 0.9f, cx + u + 1.8f, H + 1.6f, cz + HS + T * 0.5f, stone, F_OCC | F_SOLID);
+        addBox(cx - HS - T * 0.5f, H, cz + u, cx - HS - T * 0.5f + 0.9f, H + 1.6f, cz + u + 1.8f, stone, F_OCC | F_SOLID);
+        addBox(cx + HS + T * 0.5f - 0.9f, H, cz + u, cx + HS + T * 0.5f, H + 1.6f, cz + u + 1.8f, stone, F_OCC | F_SOLID);
+    }
+    addBox(cx - HS, H, cz + HS - T * 0.5f, cx + HS, H + 0.8f, cz + HS - T * 0.5f + 0.35f, stoneD, 0);
+    g_cell = 3.0f;
+    // four round corner towers with machicolations, conical roofs and flags
+    for (int i = 0; i < 4; i++) {
+        float tx = cx + ((i & 1) ? HS : -HS), tz = cz + ((i & 2) ? HS : -HS), TH = 19 + (i == 3 ? var : 0);
+        addCylY(tx, tz, 6.4f, -4, TH, 20, stone, true, false); { Box b = {tx - 5.8f, 0, tz - 5.8f, tx + 5.8f, TH, tz + 5.8f, FL}; boxes.push_back(b); }
+        addCylY(tx, tz, 7.3f, TH, TH + 1.5f, 20, stoneD, true, false);
+        for (int k = 0; k < 14; k++) { float a = 2 * PI * k / 14; addBox(tx + cosf(a) * 6.9f - 0.5f, TH + 1.5f, tz + sinf(a) * 6.9f - 0.5f, tx + cosf(a) * 6.9f + 0.5f, TH + 2.5f, tz + sinf(a) * 6.9f + 0.5f, stoneD, F_OCC); }
+        coneRoof(tx, tz, 6.6f, TH + 1.5f, 11.0f, 20, roof);
+        addBox(tx - 0.1f, TH + 12, tz - 0.1f, tx + 0.1f, TH + 18.5f, tz + 0.1f, iron, 0);
+        addBox(tx + 0.1f, TH + 15.2f, tz - 0.03f, tx + 3.6f, TH + 18.0f, tz + 0.03f, cloth, 0);
+        for (int k = 0; k < 4; k++) { float a = 2 * PI * k / 4 + 0.7f; addBox(tx + cosf(a) * 6.42f - 0.25f, 9, tz + sinf(a) * 6.42f - 0.25f, tx + cosf(a) * 6.42f + 0.25f, 12, tz + sinf(a) * 6.42f + 0.25f, slit, 0); }
+    }
+    // gatehouse: two square towers, a bridge over the arch, portcullis and banners
+    for (int s2 = -1; s2 <= 1; s2 += 2) {
+        float gx0 = s2 < 0 ? cx - 13 : cx + 4.5f, gx1 = s2 < 0 ? cx - 4.5f : cx + 13;
+        addBox(gx0, -3, cz - HS - 5.5f, gx1, 17, cz - HS + 6, stone, FL);
+        for (float u = gx0; u < gx1 - 1.5f; u += 2.6f) addBox(u, 17, cz - HS - 5.5f, u + 1.4f, 18.4f, cz - HS - 4.6f, stone, F_OCC | F_SOLID);
+        addBox(gx0 + 2.0f, 11, cz - HS - 5.58f, gx0 + 2.5f, 13.4f, cz - HS - 5.5f, slit, 0); addBox(gx1 - 2.5f, 11, cz - HS - 5.58f, gx1 - 2.0f, 13.4f, cz - HS - 5.5f, slit, 0);
+        addBox(gx0 + 1.8f, 4, cz - HS - 5.62f, gx1 - 1.8f, 11, cz - HS - 5.5f, cloth, 0);
+        addBox(gx0 + 2.8f, 8, cz - HS - 5.66f, gx1 - 2.8f, 9.0f, cz - HS - 5.62f, gold, 0);
+    }
+    addBox(cx - 4.5f, 8.5f, cz - HS - 5.5f, cx + 4.5f, 17, cz - HS + 6, stone, FL);
+    for (int k = 0; k < 9; k++) addBox(cx - 4.2f + k * 1.0f, 3.6f, cz - HS - 2.2f, cx - 4.2f + k * 1.0f + 0.14f, 8.5f, cz - HS - 2.06f, iron, 0);
+    for (float yy = 4.6f; yy < 8.4f; yy += 1.5f) addBox(cx - 4.4f, yy, cz - HS - 2.24f, cx + 4.4f, yy + 0.12f, cz - HS - 2.02f, iron, 0);
+    // the keep with corner turrets, slits, banners and a central spire
+    float kx = cx, kz = cz + 8, KH = 26 + var * 2; g_cell = 3.0f;
+    addBox(kx - 12, -3, kz - 12, kx + 12, KH, kz + 12, stone, FL);
+    addBox(kx - 12.6f, KH, kz - 12.6f, kx + 12.6f, KH + 1.2f, kz + 12.6f, stoneD, F_OCC | F_SOLID);
+    g_cell = 2.0f;
+    for (float u = -11; u < 11; u += 3.0f) {
+        addBox(kx + u, KH + 1.2f, kz - 12.6f, kx + u + 1.6f, KH + 2.8f, kz - 12.6f + 0.9f, stoneD, F_OCC); addBox(kx + u, KH + 1.2f, kz + 12.6f - 0.9f, kx + u + 1.6f, KH + 2.8f, kz + 12.6f, stoneD, F_OCC);
+        addBox(kx - 12.6f, KH + 1.2f, kz + u, kx - 12.6f + 0.9f, KH + 2.8f, kz + u + 1.6f, stoneD, F_OCC); addBox(kx + 12.6f - 0.9f, KH + 1.2f, kz + u, kx + 12.6f, KH + 2.8f, kz + u + 1.6f, stoneD, F_OCC);
+    }
+    g_cell = 3.0f;
+    for (int i = 0; i < 4; i++) { float tx = kx + ((i & 1) ? 12 : -12), tz = kz + ((i & 2) ? 12 : -12);
+        addCylY(tx, tz, 3.4f, -3, KH + 7, 14, stone, true, false); coneRoof(tx, tz, 4.0f, KH + 7, 8.5f, 14, roof); }
+    addCylY(kx, kz, 5.2f, KH, KH + 9, 16, stoneD, true, false); coneRoof(kx, kz, 6.2f, KH + 9, 13, 16, roof);
+    addBox(kx - 0.1f, KH + 22, kz - 0.1f, kx + 0.1f, KH + 29, kz + 0.1f, iron, 0); addBox(kx + 0.1f, KH + 25.5f, kz - 0.03f, kx + 4.5f, KH + 28.5f, kz + 0.03f, cloth, 0);
+    for (int row = 0; row < 3; row++) for (int col = 0; col < 3; col++) {
+        float wx = kx - 8 + col * 8, wy = 7 + row * 7.5f;
+        addBox(wx, wy, kz - 12.07f, wx + 1.0f, wy + 2.6f, kz - 12.0f, slit, 0, 63, false); addBox(wx, wy, kz + 12.0f, wx + 1.0f, wy + 2.6f, kz + 12.07f, slit, 0, 63, false);
+        addBox(kx - 12.07f, wy, kz - 8 + col * 8, kx - 12.0f, wy + 2.6f, kz - 7 + col * 8, slit, 0, 63, false); addBox(kx + 12.0f, wy, kz - 8 + col * 8, kx + 12.07f, wy + 2.6f, kz - 7 + col * 8, slit, 0, 63, false);
+    }
+    addBox(kx - 2.2f, 0, kz - 12.1f, kx + 2.2f, 6.2f, kz - 12.0f, wood, 0); addBox(kx - 2.4f, 0, kz - 12.14f, kx - 2.1f, 6.4f, kz - 12.0f, iron, 0); addBox(kx + 2.1f, 0, kz - 12.14f, kx + 2.4f, 6.4f, kz - 12.0f, iron, 0);
+    addBox(kx - 9, 11, kz - 12.18f, kx - 6.8f, 25, kz - 12.1f, cloth, 0); addBox(kx + 6.8f, 11, kz - 12.18f, kx + 9, 25, kz - 12.1f, cloth, 0);
+    addBox(kx - 8.6f, 13, kz - 12.22f, kx - 7.2f, 14.4f, kz - 12.18f, gold, 0); addBox(kx + 7.2f, 13, kz - 12.22f, kx + 8.6f, 14.4f, kz - 12.18f, gold, 0);
+    // courtyard buildings: barracks, stable, well
+    g_cell = 1.5f;
+    gableHouse(cx - 30, cz - 26, cx - 14, cz - 16, 5.0f, 3.2f, stone, roof, 2.0f, 3.2f, true);
+    gableHouse(cx + 15, cz - 26, cx + 30, cz - 17, 4.4f, 3.0f, mk(T_DWOOD, 0.55f, 0.42f, 0.3f, 1.5f), roof, 3.0f, 3.2f, true);
+    gableHouse(cx - 31, cz + 14, cx - 19, cz + 24, 4.6f, 3.2f, stone, roof, 1.6f, 2.8f, true);
+    addCylY(cx + 14, cz + 2, 1.5f, -2, 1.1f, 12, stoneD, true, false); { Box b = {cx + 12.5f, 0, cz + 0.5f, cx + 15.5f, 1.1f, cz + 3.5f, FL}; boxes.push_back(b); }
+    addBox(cx + 12.7f, 0, cz + 1.8f, cx + 12.9f, 3.0f, cz + 2.0f, wood, F_SOLID); addBox(cx + 15.1f, 0, cz + 1.8f, cx + 15.3f, 3.0f, cz + 2.0f, wood, F_SOLID);
+    addBox(cx + 12.5f, 3.0f, cz + 1.7f, cx + 15.5f, 3.25f, cz + 2.1f, wood, 0);
+    g_cell = oldCell; g_baseY = 0;
+}
+static void buildFarm(const Site& S, int idx) {
+    g_baseY = S.h; const int FL = F_COL | F_OCC | F_SOLID | F_AO; float x = S.x, z = S.z, oldCell = g_cell; g_cell = 1.5f;
+    Mat stone = mk(T_BRICK, 0.62f, 0.6f, 0.56f, 2.0f), plaster = mk(T_PLASTER, 0.82f, 0.78f, 0.68f, 2.0f), wood = mk(T_DWOOD, 0.58f, 0.44f, 0.3f, 1.5f), roofR = mk(T_BRICK, 0.58f, 0.22f, 0.15f, 2.0f);
+    Mat roofM = mk(T_CORR, 0.62f, 0.4f, 0.32f, 2.0f), iron = mk(T_BRUSH, 0.25f, 0.25f, 0.27f, 1.0f), bag = mk(T_FABRIC, 0.62f, 0.55f, 0.4f, 0.5f);
+    auto R = [&](int k) { return hash2(idx, k, 3100 + idx); };
+    switch (S.type) {
+        case 0: case 6: { float w = 9 + R(1) * 3, d = 6 + R(2) * 2; gableHouse(x - w / 2, z - d / 2, x + w / 2, z + d / 2, 3.1f, 2.4f, S.type ? plaster : stone, S.type ? roofM : roofR, 1.3f, 2.3f, true);
+            addBox(x + w / 2 + 2, 0, z - 1, x + w / 2 + 4.5f, 1.2f, z + 1.5f, wood, FL); break; }
+        case 1: {   // watchtower
+            float H = 10 + R(1) * 3;
+            for (int i = 0; i < 4; i++) { float px = x + ((i & 1) ? 1.6f : -1.6f), pz = z + ((i & 2) ? 1.6f : -1.6f); addBox(px - 0.22f, -1, pz - 0.22f, px + 0.22f, H, pz + 0.22f, wood, F_COL | F_SOLID | F_OCC | F_AO); }
+            for (float yy = 2.5f; yy < H - 1; yy += 3.5f) { addBox(x - 1.8f, yy, z - 1.8f, x + 1.8f, yy + 0.15f, z - 1.62f, wood, F_SOLID); addBox(x - 1.8f, yy, z + 1.62f, x + 1.8f, yy + 0.15f, z + 1.8f, wood, F_SOLID);
+                addBox(x - 1.8f, yy, z - 1.8f, x - 1.62f, yy + 0.15f, z + 1.8f, wood, F_SOLID); addBox(x + 1.62f, yy, z - 1.8f, x + 1.8f, yy + 0.15f, z + 1.8f, wood, F_SOLID); }
+            addBox(x - 2.5f, H, z - 2.5f, x + 2.5f, H + 0.25f, z + 2.5f, wood, FL);
+            addBox(x - 2.5f, H + 0.25f, z - 2.5f, x + 2.5f, H + 1.2f, z - 2.3f, wood, F_SOLID); addBox(x - 2.5f, H + 0.25f, z + 2.3f, x + 2.5f, H + 1.2f, z + 2.5f, wood, F_SOLID);
+            addBox(x - 2.5f, H + 0.25f, z - 2.5f, x - 2.3f, H + 1.2f, z + 2.5f, wood, F_SOLID); addBox(x + 2.3f, H + 0.25f, z - 2.5f, x + 2.5f, H + 1.2f, z + 2.5f, wood, F_SOLID);
+            coneRoof(x, z, 3.9f, H + 3.2f, 2.4f, 4, roofM);
+            for (int i = 0; i < 4; i++) addBox(x + ((i & 1) ? 1.8f : -1.9f), H + 1.2f, z + ((i & 2) ? 1.8f : -1.9f), x + ((i & 1) ? 1.9f : -1.8f), H + 3.2f, z + ((i & 2) ? 1.9f : -1.8f), wood, F_SOLID);
+            break; }
+        case 2: { float w = 15, d = 10; gableHouse(x - w / 2, z - d / 2, x + w / 2, z + d / 2, 4.6f, 3.6f, mk(T_DWOOD, 0.5f, 0.28f, 0.2f, 2.0f), roofM, 4.0f, 3.6f, true);
+            addCylY(x + w / 2 + 3, z, 2.3f, -1, 11, 14, mk(T_CORR, 0.7f, 0.72f, 0.75f, 2.0f), true, false); coneRoof(x + w / 2 + 3, z, 2.5f, 11, 2.4f, 14, roofM); { Box b = {x + w / 2 + 0.9f, 0, z - 2.1f, x + w / 2 + 5.1f, 11, z + 2.1f, FL}; boxes.push_back(b); } break; }
+        case 3: {   // ruin: broken walls and rubble
+            for (int k = 0; k < 7; k++) { bool ax = k & 1; float len = 3 + R(10 + k) * 5, h1 = 0.8f + R(20 + k) * 2.4f, ox = (R(30 + k) - 0.5f) * 9, oz = (R(40 + k) - 0.5f) * 9;
+                if (ax) { addBox(x + ox, -0.5f, z + oz, x + ox + len, h1, z + oz + 0.4f, stone, FL); addBox(x + ox + len * 0.5f, h1, z + oz, x + ox + len, h1 + 0.9f * R(50 + k), z + oz + 0.4f, stone, F_SOLID); }
+                else { addBox(x + ox, -0.5f, z + oz, x + ox + 0.4f, h1, z + oz + len, stone, FL); addBox(x + ox, h1, z + oz + len * 0.4f, x + ox + 0.4f, h1 + 0.9f * R(50 + k), z + oz + len, stone, F_SOLID); } }
+            for (int k = 0; k < 10; k++) { float ox = (R(60 + k) - 0.5f) * 11, oz = (R(70 + k) - 0.5f) * 11, s2 = 0.3f + R(80 + k) * 0.5f; addBox(x + ox, 0, z + oz, x + ox + s2, s2 * 0.8f, z + oz + s2 * 1.4f, stone, F_SOLID); }
+            break; }
+        case 4: {   // shipping containers
+            const V3 cc[4] = {{0.58f, 0.16f, 0.1f}, {0.14f, 0.3f, 0.46f}, {0.3f, 0.4f, 0.2f}, {0.62f, 0.5f, 0.14f}};
+            for (int k = 0; k < 5; k++) { float ox = (k % 3 - 1) * 3.2f + (R(k) - 0.5f) * 1.5f, oz = (k / 3) * 13 - 6 + (R(10 + k) - 0.5f) * 2; Mat cm = mk(T_CORR, cc[k & 3].x, cc[k & 3].y, cc[k & 3].z, 2.0f);
+                addBox(x + ox - 1.2f, 0, z + oz - 6, x + ox + 1.2f, 2.6f, z + oz + 6, cm, FL); if (k == 1 || k == 3) addBox(x + ox - 1.2f, 2.6f, z + oz - 6 + R(20 + k) * 2, x + ox + 1.2f, 5.2f, z + oz + 6 - 2, mk(T_CORR, cc[(k + 1) & 3].x, cc[(k + 1) & 3].y, cc[(k + 1) & 3].z, 2.0f), FL); }
+            break; }
+        case 5: {   // grain silos
+            for (int k = 0; k < 2; k++) { float sx = x + k * 5.6f - 2.8f; addCylY(sx, z, 2.3f, -1, 11.5f, 14, mk(T_CORR, 0.72f, 0.74f, 0.76f, 2.0f), true, false); coneRoof(sx, z, 2.5f, 11.5f, 2.4f, 14, roofM); Box b = {sx - 2.0f, 0, z - 2.0f, sx + 2.0f, 11.5f, z + 2.0f, FL}; boxes.push_back(b); }
+            gableHouse(x - 5, z + 6, x + 5, z + 12, 3.0f, 2.2f, plaster, roofM, 2.0f, 2.6f, false); break; }
+    }
+    // a fence or sandbag line near most of them
+    if (S.type != 4) for (int k = 0; k < 6; k++) { float fx = x - 8 + k * 3.2f; addBox(fx, 0, z + 10.0f, fx + 1.4f, 0.55f, z + 10.6f, bag, F_SOLID); if (k % 2) addBox(fx + 0.1f, 0.55f, z + 10.05f, fx + 1.3f, 1.1f, z + 10.55f, bag, F_SOLID); }
+    g_cell = oldCell; g_baseY = 0;
+}
+static void buildWorldStructures() {
+    for (size_t i = 0; i < sites.size(); i++) { size_t before = objs.size(); if (sites[i].type >= 100) buildCastle(sites[i], sites[i].type - 100); else buildFarm(sites[i], (int)i); for (size_t o = before; o < objs.size(); o++) objs[o].maxD = 800; }
+}
 static void buildMap() {
+    planWorld();
     Mat corr = mk(T_CORR, 0.72f, 0.74f, 0.78f, 2.0f), conc = mk(T_CONCRETE, 0.75f, 0.74f, 0.72f, 2.0f), wood = mk(T_WOOD, 0.85f, 0.72f, 0.55f, 1.0f);
     Mat ply = mk(T_PANEL, 0.75f, 0.68f, 0.55f, 1.2f), steel = mk(T_BRUSH, 0.45f, 0.47f, 0.5f, 1.0f), dark = mk(T_BRUSH, 0.2f, 0.2f, 0.22f, 1.0f);
     Mat bag = mk(T_FABRIC, 0.62f, 0.55f, 0.4f, 0.5f), earth = mk(T_GRASS, 0.62f, 0.66f, 0.55f, 3.0f), yellow = mk(T_WHITE, 0.85f, 0.7f, 0.12f, -1);
@@ -1451,6 +1643,7 @@ static void buildMap() {
         markTrees(55); put(x, z, 0); m++;
     }
     }
+    buildWorldStructures();
 }
 
 // ===================================================================
@@ -1482,7 +1675,7 @@ static bool blocked2D(V3 a, V3 b) {
 }
 // ---------- uniform grid of boxes (fast collision, rays, light occlusion) ----------
 static const float BG = 4.0f;
-static const int BGX = 88, BGZ = 88;
+static const int BGX = 175, BGZ = 175;
 static std::vector<int> bgrid[BGX * BGZ];
 static std::vector<int> bstamp; static int bstampN = 0;
 static void buildBoxGrid() {
@@ -1586,18 +1779,9 @@ static void bakeLighting() {
 }
 
 // ---------- the ground: a lightmap at 50 cm, drawn each frame with level of detail ----------
-static const float GSP = 0.5f; static const int GNX = 701, GNZ = 701;
+static const float GSP = 0.5f; static const int GNX = 1401, GNZ = 1401;
 struct GSamp { float amb; float w[2]; uint8_t l[2]; };
 static std::vector<GSamp> gsamp;
-// ---------- rolling terrain: low hills that go on and on; the range stays dead flat ----------
-static float terrRaw(float x, float z) {
-    float dx = std::max(std::max(-14.0f - x, 0.0f), x - 46.0f), dz = std::max(std::max(-14.0f - z, 0.0f), z - 160.0f);
-    float d = sqrtf(dx * dx + dz * dz);
-    float m = smooth(0, 38, d) * (0.7f + 0.5f * smooth(0, 150, d));
-    float h = 8.5f * sinf(x * 0.0165f + 1.3f) * sinf(z * 0.0135f + 0.4f) + 4.6f * sinf(x * 0.034f + z * 0.027f + 2.1f)
-            + 2.2f * sinf(x * 0.067f - z * 0.051f + 0.7f) + 1.2f * sinf(z * 0.093f + x * 0.041f + 4.0f) + 0.35f * sinf(x * 0.16f + z * 0.13f);
-    return h * m;
-}
 static std::vector<float> hgrid;
 static void initTerrain() { hgrid.resize((size_t)GNX * GNZ); for (int iz = 0; iz < GNZ; iz++) for (int ix = 0; ix < GNX; ix++) hgrid[(size_t)iz * GNX + ix] = terrRaw(MX0 + ix * GSP, MZ0 + iz * GSP); }
 FI float terrainH(float x, float z) {
@@ -1626,14 +1810,14 @@ static bool terrainRay(V3 o, V3 d, float maxT, float& tOut) {
     return false;
 }
 static bool sunShadowTerrain(float x, float y, float z) {
-    for (float t = 3; t < 100; t += 4) { float px = x + MOONDIR.x * t, pz = z + MOONDIR.z * t; if (px < MX0 || px > MX1 || pz < MZ0 || pz > MZ1) break; if (terrainH(px, pz) > y + MOONDIR.y * t + 0.25f) return true; }
+    for (float t = 3; t < 100; t += 5) { float px = x + MOONDIR.x * t, pz = z + MOONDIR.z * t; if (px < MX0 || px > MX1 || pz < MZ0 || pz > MZ1) break; if (terrainH(px, pz) > y + MOONDIR.y * t + 0.25f) return true; }
     return false;
 }
 static void bakeGround() {
     gsamp.assign(GNX * GNZ, GSamp());
     std::vector<float> vis(GNX * GNZ), tmp(GNX * GNZ);
     for (int iz = 0; iz < GNZ; iz++) for (int ix = 0; ix < GNX; ix++)
-    { float x = MX0 + ix * GSP, z = MZ0 + iz * GSP, h = hgrid[(size_t)iz * GNX + ix]; bool nearR = x > -75 && x < 85 && z > -65 && z < 215;
+    { float x = MX0 + ix * GSP, z = MZ0 + iz * GSP, h = hgrid[(size_t)iz * GNX + ix]; bool nearR = nearBoxes(x, z);
       vis[iz * GNX + ix] = ((nearR && moonBlocked(v3(x, h + 0.03f, z))) || sunShadowTerrain(x, h + 0.05f, z)) ? 0.0f : 1.0f; }
     for (int pass = 0; pass < 2; pass++) {   // soften the moon shadows
         for (int iz = 0; iz < GNZ; iz++) for (int ix = 0; ix < GNX; ix++) {
@@ -1646,7 +1830,7 @@ static void bakeGround() {
     for (int iz = 0; iz < GNZ; iz++) for (int ix = 0; ix < GNX; ix++) {
         float px_ = MX0 + ix * GSP, pz_ = MZ0 + iz * GSP; V3 p = v3(px_, hgrid[(size_t)iz * GNX + ix], pz_), n = terrainN(px_, pz_);
         GSamp& g = gsamp[iz * GNX + ix];
-        bool nearR = px_ > -75 && px_ < 85 && pz_ > -65 && pz_ < 215;
+        bool nearR = nearBoxes(px_, pz_);
         float ao = nearR ? aoAt(p, n) : 1.0f;
         g.amb = AMBIENT * ao + MOON * std::max(0.0f, dot(n, MOONDIR)) * vis[iz * GNX + ix] * (0.6f + 0.4f * ao);
         float li[NL] = {0};
@@ -3688,7 +3872,7 @@ static std::vector<Zombie> zombies;
 static float hordeT = 3, herdT = 5;
 
 // navigation: flow field over the whole map (50 cm cells), refreshed when you move
-static const int GW = 700, GH = 700; static const float GC = 0.5f;
+static const int GW = 1400, GH = 1400; static const float GC = 0.5f;
 static uint8_t navBlock[GW * GH]; static int navDist[GW * GH]; static int navPX = -1, navPZ = -1;
 static const int NAV_INF = 1 << 20;
 FI int navCX(float x) { return (int)clampf(floorf((x - MX0) / GC), 0, GW - 1); }
@@ -3790,11 +3974,11 @@ static void spawnHerd(float minD, float maxD) {
         V3 c = v3(player.x + sinf(a) * d, 0, player.z + cosf(a) * d);
         if (c.x < MX0 + 14 || c.x > MX1 - 14 || c.z < MZ0 + 14 || c.z > MZ1 - 14 || !inForest(c)) continue;
         float heading = atan2f(player.x - c.x, player.z - c.z); V3 fw = v3(sinf(heading), 0, cosf(heading)), rt = v3(fw.z, 0, -fw.x);
-        int n = 9 + (frand() < 0.5f ? 1 : 0); float hs = 1.05f + frand() * 0.45f;
+        int n = 22 + (int)(frand() * 9); float hs = 1.05f + frand() * 0.45f;
         for (int i = 0; i < n; i++) {
-            int row = i / 3, col = i % 3;
-            V3 p = c + rt * ((col - 1) * 2.0f + frand2() * 0.5f) - fw * (row * 2.1f + frand2() * 0.5f);
-            if (!inForest(p)) continue;
+            int row = i / 6, col = i % 6;
+            V3 p = c + rt * ((col - 2.5f) * 1.9f + frand2() * 0.5f) - fw * (row * 2.0f + frand2() * 0.5f);
+            if (!inForest(p) || navBlock[navCZ(p.z) * GW + navCX(p.x)]) continue;
             Zombie z = makeZombie(p); z.yaw = heading; z.seen = true;
             if (i % 5 == 4) { z.runner = true; z.speed = 2.0f + frand() * 0.4f; } else { z.runner = false; z.speed = hs * (0.92f + frand() * 0.16f); }
             zombies.push_back(z);
@@ -3993,7 +4177,7 @@ static void updateZombies(float dt) {
     }
     if (hordeActive()) {
         herdT -= dt;
-        if (herdT <= 0 && alive < 22) { spawnHerd(85, 125); herdT = hordeOn ? 12.0f + frand() * 8.0f : 38.0f + frand() * 25.0f; }
+        if (herdT <= 0 && alive < 90) { spawnHerd(85, 130); herdT = hordeOn ? 9.0f + frand() * 6.0f : 26.0f + frand() * 16.0f; }
         if (hordeOn) {   // the HORDE button also trickles single ones in close
             hordeT -= dt;
             if (hordeT <= 0 && alive < MAX_ZOMBIES + 18) { if (spawnZombie()) hordeT = 2.0f + frand() * 3.0f; else hordeT = 1; }
@@ -5455,6 +5639,7 @@ static void drawTufts() {
             if (tr && d2 < T[tr].skip * T[tr].skip) continue;
             if (x > -10 && x < 36 && z > -4 && z < 150) continue;   // the mown range lane has no tall grass
             if (x < MX0 + 2 || x > MX1 - 2 || z < MZ0 + 2 || z > MZ1 - 2) continue;
+            { bool inS = false; for (const Site& p : sites) { float rr = p.type >= 100 ? p.r * 0.75f : p.r * 0.5f; if (sq(x - p.x) + sq(z - p.z) < rr * rr) { inS = true; break; } } if (inS) continue; }
             float vz = dx * camF.x + dz * camF.z; if (vz < -3.0f && d2 > 16) continue;   // behind you
             if (vz > 0 && d2 > 36) { float cr = fabsf(dx * camR.x + dz * camR.z); if (cr > vz * 1.9f + 4) continue; }
             float d = sqrtf(d2), y = terrainH(x, z);
@@ -5496,7 +5681,7 @@ static void drawSky() {
     LS.clear();
     // a sunset dome: hot orange at the horizon, rose, violet, then deep blue overhead; extra warmth round the sun
     const float R = 700; const int N = 36; const int NB = 7;
-    const float HY[NB] = {-160, 0, 38, 105, 230, 470, 2200};
+    const float HY[NB] = {-160, 0, 38, 105, 230, 470, 60000};
     const V3 HC[NB] = {FOGC * 0.9f, FOGC, v3(1.0f, 0.62f, 0.34f), v3(0.86f, 0.43f, 0.44f), v3(0.42f, 0.30f, 0.58f), v3(0.13f, 0.17f, 0.42f), v3(0.04f, 0.07f, 0.24f)};
     const float GW_[NB] = {0.0f, 0.5f, 1.0f, 0.55f, 0.18f, 0.0f, 0.0f};
     float sa = atan2f(MOONDIR.z, MOONDIR.x);
@@ -5785,7 +5970,7 @@ static void resetGame() {
     while (pickups.size() > basePickups) pickups.pop_back();
     for (Pickup& p : pickups) { p.taken = false; p.p = p.home; p.v = v3(0, 0, 0); p.yaw = p.homeYaw; p.yawv = 0; if (p.type < 10) p.amount = AMMO_BOX[p.type]; }
     navPX = navPZ = -1;
-    spawnSnipers(8); spawnHerd(95, 125);
+    spawnHerd(95, 125); spawnHerd(110, 150);
     showMsg("GUNS ON THE TABLE BEHIND YOU. THE FIELD IS NOT SAFE AT SUNSET.");
 }
 
@@ -5889,7 +6074,7 @@ int main(int argc, char* argv[]) {
                         case B_LIGHT: flashOn = !flashOn; play(S_FLASH, 0.6f); break;
                         case B_RUN: runOn = !runOn && stamina > 0.15f; if (runOn) { gun.aiming = false; gun.inspecting = false; } break;
                     }
-                } else if (x < W * 0.42f && !stickOn) { t.role = 1; stickOn = true; stickOX = 190 * uiScale; stickOY = H - 210 * uiScale; stickCX = x; stickCY = y; }
+                } else if (x < W * 0.42f && !stickOn) { t.role = 1; stickOn = true; stickOX = 245 * uiScale; stickOY = H - 255 * uiScale; stickCX = x; stickCY = y; }
             } else if (e.type == SDL_FINGERMOTION) {
                 for (int i = 0; i < 10; i++) {
                     Touch& t = touches[i]; if (!t.on || t.id != e.tfinger.fingerId) continue;
@@ -5923,7 +6108,7 @@ int main(int argc, char* argv[]) {
         // ---------- MOVE (with acceleration, so it feels weighty) ----------
         float mx = 0, mz = 0;
         if (stickOn) {
-            float maxR = 110 * uiScale; float dx = stickCX - stickOX, dy = stickCY - stickOY, d = sqrtf(dx * dx + dy * dy);
+            float maxR = 170 * uiScale; float dx = stickCX - stickOX, dy = stickCY - stickOY, d = sqrtf(dx * dx + dy * dy);
             if (d > maxR) { stickCX = stickOX + dx / d * maxR; stickCY = stickOY + dy / d * maxR; dx = stickCX - stickOX; dy = stickCY - stickOY; d = maxR; }
             stickX = dx / maxR; stickY = dy / maxR; mx = stickX; mz = -stickY;
         } else { stickX = stickY = 0; }
@@ -5934,7 +6119,7 @@ int main(int argc, char* argv[]) {
         // RUN: a real sprint while stamina lasts (stops when you stand still, aim, shoot or reload)
         { static float stillT = 0; stillT = mag < 0.15f ? stillT + dt : 0; if (stillT > 0.4f || dead) runOn = false; }
         sprinting = runOn && mz > 0.3f && mag > 0.3f && gun.ads.x < 0.3f && gun.act != 1 && !gun.reloadState && stamina > 0;
-        if (sprinting) { stamina = std::max(0.0f, stamina - dt / STAMINA_SECS); staminaCD = 1.0f; if (stamina <= 0) { runOn = false; play(S_HURT, 0.25f); } }
+        if (sprinting) { stamina = 1.0f; staminaCD = 0.0f; }   // unlimited sprint
         else { staminaCD = std::max(0.0f, staminaCD - dt); if (staminaCD <= 0) stamina = std::min(1.0f, stamina + dt / 5.0f); }
         float speed = (gun.inspecting ? 0.6f : 1.0f) * (sprinting ? SPRINT_SPEED : (sprint ? RUN_SPEED : WALK_SPEED)) * lerpf(1.0f, 0.55f, gun.ads.x) * (WD[curW].pellets > 1 || isBolt(curW) ? 0.92f : 1.0f);
         V3 fw = v3(sinf(yaw), 0, cosf(yaw)), rt = v3(cosf(yaw), 0, -sinf(yaw));
@@ -6098,9 +6283,9 @@ int main(int argc, char* argv[]) {
             drawText(B.label, B.x, B.y - ts * 3.5f, ts, 235, 230, 215, (Uint8)(active ? 255 : 180), 1);
         }
         if (!dead) {
-            float bx = stickOn ? stickOX : 190 * u, by = stickOn ? stickOY : H - 210 * u;
-            fillCircle(bx, by, 110 * u, 20, 20, 20, 70); ringCircle(bx, by, 110 * u, 3 * u, 220, 215, 200, stickOn ? 120 : 70);
-            fillCircle(stickOn ? stickCX : bx, stickOn ? stickCY : by, 48 * u, 210, 205, 190, stickOn ? 130 : 70);
+            float bx = stickOn ? stickOX : 245 * u, by = stickOn ? stickOY : H - 255 * u;
+            fillCircle(bx, by, 170 * u, 20, 20, 20, 70); ringCircle(bx, by, 170 * u, 3.5f * u, 220, 215, 200, stickOn ? 120 : 70);
+            fillCircle(stickOn ? stickCX : bx, stickOn ? stickCY : by, 72 * u, 210, 205, 190, stickOn ? 130 : 70);
         }
         // ammo + health
         {
@@ -6129,7 +6314,7 @@ int main(int argc, char* argv[]) {
             char b[72]; int alive = 0, snp = 0; for (auto& z : zombies) if (z.state != 2) { if (z.sniper) snp++; else alive++; }
             if (hordeOn) snprintf(b, sizeof b, "HORDE ON   %d CLOSE   KILLS %d", alive, kills);
             else if (inForest(player)) snprintf(b, sizeof b, "OUT IN THE FIELD   KILLS %d", kills);
-            else if (alive) snprintf(b, sizeof b, "%d STILL COMING   %d SNIPERS   KILLS %d", alive, snp, kills);
+            else if (alive) snprintf(b, sizeof b, "%d STILL COMING   KILLS %d", alive, kills);
             else snprintf(b, sizeof b, "RANGE IS HOT   KILLS %d", kills);
             drawText(b, W * 0.5f, 24 * u, 2.8f * u, 225, 215, 200, 200, 1);
         }
