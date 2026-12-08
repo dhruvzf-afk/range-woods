@@ -52,7 +52,7 @@
 #define DTU1(k)
 
 // ===== 1. SETTINGS: change these and run again =====
-static const float FOV_DEG       = 74.0f;  // vertical field of view (wide bodycam lens)
+static const float FOV_DEG       = 86.0f;  // vertical field of view (wide bodycam lens)
 static const float WALK_SPEED    = 1.55f;  // metres per second
 static const float RUN_SPEED     = 2.6f;   // jog (push the stick all the way)
 static const float SPRINT_SPEED  = 4.6f;   // RUN button
@@ -3251,7 +3251,7 @@ static const WDef WD[W_COUNT] = {
      {0.065f, -0.13f, 0.32f}, -0.10f, 0.13f, {0, -0.06f, -0.08f}, {0, 0.0188f, -0.034f}, 0.30f, 1.15f,
      {0, 0, 0.215f}, {0, 0, 0}, {0, -0.02f, 0.03f}, 0.255f, 1, 1.0f, 0.08f},
     {"M4 CARBINE", "5.56 NATO", 30, 210, 0.075f, true, 38, 1, 0.022f, 0.003f, 2.4f, 0.8f, 1.2f, 0.7f, 0.011f, S_M4,
-     {0.12f, -0.14f, 0.34f}, -0.17f, 0.16f, {0, -0.062f, -0.057f}, {0, 0.113f, -0.092f}, 0.18f, 1.35f,
+     {0.10f, -0.155f, 0.33f}, -0.12f, 0.09f, {0, -0.062f, -0.057f}, {0, 0.113f, -0.092f}, 0.18f, 1.35f,
      {0, 0.065f, 0.46f}, {0.018f, 0.062f, 0.02f}, {0, 0.03f, -0.02f}, 0.74f, 1, 0.8f, 0.12f},
     {"PUMP SHOTGUN", "12 GAUGE", 6, 40, 0.12f, false, 22, 9, 0.06f, 0.042f, 11.0f, 2.6f, 2.5f, 3.6f, 0.045f, S_SG,
      {0.12f, -0.135f, 0.35f}, -0.16f, 0.15f, {0, -0.045f, -0.1f}, {0, 0.059f, -0.05f}, 0.21f, 1.15f,
@@ -4581,10 +4581,10 @@ static void fireWeapon() {
     play(D.snd, curW == W_M4 ? 0.75f + frand() * 0.1f : (is9mm(curW) ? 0.7f + frand() * 0.1f : 1.0f));
     gun.recoilP.v += D.kickP * (1 - 0.45f * a) * (0.85f + frand() * 0.3f);
     gun.recoilZ.v += D.kickZ; gun.roll.v += frand2() * D.kickRoll; gun.recoilX.v += frand2() * D.kickP * 0.25f;
-    camPitchV += D.camKick * (1 - 0.3f * a); shake = std::max(shake, curW == W_SN ? 0.5f : (curW == W_SG || curW == W_DE || curW == W_M24 ? 0.4f : 0.24f)); mbKick = std::max(mbKick, curW == W_M4 || is9mm(curW) ? 0.16f : 0.34f);
+    camPitchV += D.camKick * 0.8f * (1 - 0.3f * a); shake = std::max(shake, curW == W_SN ? 0.5f : (curW == W_SG || curW == W_DE || curW == W_M24 ? 0.4f : 0.24f)); mbKick = std::max(mbKick, curW == W_M4 || is9mm(curW) ? 0.16f : 0.34f);
     lookPitchKick += D.climb * (0.8f + frand() * 0.4f); lookYawKick += frand2() * D.climb * 0.45f;
     {   // harder hitting: an extra punch up through the gun, back into the shoulder and through the camera
-        float hard = (curW == W_M4 || is9mm(curW)) ? 1.1f : 0.8f;
+        float hard = (curW == W_M4 || is9mm(curW)) ? 0.85f : 0.65f;
         gun.recoilP.v += D.kickP * hard * (1 - 0.4f * a); gun.recoilZ.v += D.kickZ * 0.9f; gun.roll.v += frand2() * D.kickRoll * 1.3f; camRoll += frand2() * 0.014f;
         camPitchV += D.camKick * 1.3f; lookPitchKick += D.climb * 0.6f; gun.swayY.v -= 0.9f * (1 - 0.6f * a); }
     gun.flash = 1; gun.flashRot = frand() * 6.28f; muzzleT = (curW == W_M4 || is9mm(curW)) ? 0.7f : 1.2f;
@@ -4802,7 +4802,7 @@ static GunPose computePose() {
     // physics springs: sway, recoil, bob, breathing, near-wall lowering, swapping
     float notIns = 1 - s, adsK = 1 - 0.8f * a;
     P.yaw += (gun.swayX.x + gun.recoilX.x * 0.02f) * notIns * adsK; P.pitch += gun.swayY.x * notIns * adsK;
-    P.roll -= gun.swayX.x * 1.1f * notIns * adsK; P.pos.x += gun.swayX.x * 0.06f * notIns * adsK; P.pos.y += gun.swayY.x * 0.05f * notIns * adsK;
+    P.roll -= gun.swayX.x * 0.7f * notIns * adsK; P.pos.x += gun.swayX.x * 0.06f * notIns * adsK; P.pos.y += gun.swayY.x * 0.05f * notIns * adsK;
     P.pitch += gun.recoilP.x * (isHandgun(curW) ? 1.1f : 0.8f); P.pos.z -= gun.recoilZ.x * 0.085f; P.pos.y += gun.recoilZ.x * 0.012f; P.roll += gun.roll.x;
     { float fl = gun.flash * notIns * (1 - a * 0.4f); P.roll += sinf(tNow * 93) * 0.014f * fl; P.pitch += sinf(tNow * 71 + 1) * 0.008f * fl; P.pos.x += sinf(tNow * 83) * 0.0022f * fl; P.pos.y += sinf(tNow * 67) * 0.0018f * fl; }   // the gun rattles in the hands while it fires
     P.pos.x += sinf(bobPh) * 0.009f * moveAmt * notIns * adsK; P.pos.y -= fabsf(cosf(bobPh)) * 0.011f * moveAmt * notIns * adsK;
@@ -4937,7 +4937,7 @@ static void renderWeapon() {
         }
         rp.y -= (1 - handK) * 0.3f;
         drawGPart(GP_HANDR, rb, rp, R, P.pos, P.pivot, LG, 0);
-        static const V3 LH[W_COUNT] = {{-0.004f, -0.118f, -0.088f}, {0, 0.065f, 0.22f}, {0, 0.03f, 0.34f}, {0, 0.036f, 0.36f}, {-0.004f, -0.112f, -0.066f}, {0, 0.013f, 0.22f}, {-0.004f, -0.124f, -0.096f}, {-0.004f, -0.098f, -0.072f}, {-0.004f, -0.12f, -0.09f}};
+        static const V3 LH[W_COUNT] = {{-0.004f, -0.118f, -0.088f}, {-0.012f, 0.05f, 0.27f}, {0, 0.03f, 0.34f}, {0, 0.036f, 0.36f}, {-0.004f, -0.112f, -0.066f}, {0, 0.013f, 0.22f}, {-0.004f, -0.124f, -0.096f}, {-0.004f, -0.098f, -0.072f}, {-0.004f, -0.12f, -0.09f}};
         static const V3 LU[W_COUNT] = {{0, 1, 0.3f}, {0, 1, 0}, {0, 1, 0}, {0, 1, 0}, {0, 1, 0.3f}, {0, 1, 0}, {0, 1, 0.25f}, {0, 1, 0.22f}, {0, 1, 0.3f}};
         V3 lp = LH[curW]; V3 lu = LU[curW]; if (curW == W_SG) lp.z -= 0.078f * gun.pump;
         if (isPistol(curW) && gun.act == 1) {   // support hand: drop away, fetch a fresh mag, feed it, rack the slide
@@ -5664,7 +5664,7 @@ int main(int argc, char* argv[]) {
                         case B_LIGHT: flashOn = !flashOn; play(S_FLASH, 0.6f); break;
                         case B_RUN: runOn = !runOn && stamina > 0.15f; if (runOn) { gun.aiming = false; gun.inspecting = false; } break;
                     }
-                } else if (x < W * 0.42f && !stickOn) { t.role = 1; stickOn = true; stickOX = stickCX = x; stickOY = stickCY = y; }
+                } else if (x < W * 0.42f && !stickOn) { t.role = 1; stickOn = true; stickOX = 190 * uiScale; stickOY = H - 210 * uiScale; stickCX = x; stickCY = y; }
             } else if (e.type == SDL_FINGERMOTION) {
                 for (int i = 0; i < 10; i++) {
                     Touch& t = touches[i]; if (!t.on || t.id != e.tfinger.fingerId) continue;
@@ -5699,7 +5699,7 @@ int main(int argc, char* argv[]) {
         float mx = 0, mz = 0;
         if (stickOn) {
             float maxR = 110 * uiScale; float dx = stickCX - stickOX, dy = stickCY - stickOY, d = sqrtf(dx * dx + dy * dy);
-            if (d > maxR) { stickOX = stickCX - dx / d * maxR; stickOY = stickCY - dy / d * maxR; dx = stickCX - stickOX; dy = stickCY - stickOY; d = maxR; }
+            if (d > maxR) { stickCX = stickOX + dx / d * maxR; stickCY = stickOY + dy / d * maxR; dx = stickCX - stickOX; dy = stickCY - stickOY; d = maxR; }
             stickX = dx / maxR; stickY = dy / maxR; mx = stickX; mz = -stickY;
         } else { stickX = stickY = 0; }
         if (keys[0]) mz += 1; if (keys[1]) mz -= 1; if (keys[2]) mx -= 1; if (keys[3]) mx += 1;
@@ -5730,12 +5730,12 @@ int main(int argc, char* argv[]) {
         camPitchV += (-camPitchKick * 120 - camPitchV * 14) * dt; camPitchKick += camPitchV * dt;
         shake = std::max(0.0f, shake - dt);
         float strafe = dot(pvel, rt) / RUN_SPEED;
-        camRoll += (-strafe * 0.045f - clampf(turnRate, -4, 4) * 0.03f + sinf(bobPh) * 0.012f * moveAmt - camRoll) * std::min(1.0f, dt * 7);
+        camRoll += (-strafe * 0.03f - clampf(turnRate, -4, 4) * 0.018f + sinf(bobPh) * 0.012f * moveAmt - camRoll) * std::min(1.0f, dt * 7);
         float scopeSway = (isScoped(curW) ? gun.ads.x : 0) * 1.0f;
         float sp = pitch + camPitchKick * 0.035f + shake * 0.03f * sinf(tNow * 70) + scopeSway * 0.004f * sinf(tNow * 1.1f);
         float sy = yaw + shake * 0.022f * sinf(tNow * 53) + scopeSway * 0.005f * sinf(tNow * 0.8f + 1);
         float deadDrop = dead ? smooth(0, 1.2f, deadT) : 0;
-        camPos = v3(player.x + sinf(bobPh) * 0.022f * moveAmt * cosf(yaw), 1.5f - fabsf(cosf(bobPh)) * 0.045f * moveAmt - deadDrop * 1.2f, player.z - sinf(bobPh) * 0.022f * moveAmt * sinf(yaw));
+        camPos = v3(player.x + sinf(bobPh) * 0.022f * moveAmt * cosf(yaw), 1.66f - fabsf(cosf(bobPh)) * 0.035f * moveAmt - deadDrop * 1.2f, player.z - sinf(bobPh) * 0.022f * moveAmt * sinf(yaw));
         camF = v3(sinf(sy) * cosf(sp), sinf(sp), cosf(sy) * cosf(sp));
         V3 r0 = v3(cosf(sy), 0, -sinf(sy)), u0 = v3(-sinf(sy) * sinf(sp), cosf(sp), -cosf(sy) * sinf(sp));
         float rl = camRoll + deadDrop * 1.2f;
@@ -5789,7 +5789,7 @@ int main(int argc, char* argv[]) {
             if (mbOK) { SDL_SetTextureBlendMode(mbScene, SDL_BLENDMODE_BLEND); SDL_SetTextureBlendMode(mbAcc, SDL_BLENDMODE_NONE); } }
         {   // how smeared the picture is: fast turns, whipping the gun up or away, and every shot
             float swapMB = fabsf(gun.swap.v) * 0.05f + fabsf(gun.lower.v) * 0.03f + fabsf(gun.ads.v) * 0.035f + (gun.act == 3 ? 0.25f : 0.0f);
-            float tgt = clampf(fabsf(turnRate) * 0.13f + fabsf(pitchRate) * 0.15f + swapMB + mbKick, 0, 0.8f);
+            float tgt = clampf(fabsf(turnRate) * 0.08f + fabsf(pitchRate) * 0.09f + swapMB + mbKick, 0, 0.8f);
             mbKick = std::max(0.0f, mbKick - dt * 5.0f);
             mbAmt = std::max(tgt, mbAmt * expf(-dt * 14)); }
         bool mbOn = mbOK && !dead;
@@ -5836,7 +5836,7 @@ int main(int argc, char* argv[]) {
                 SDL_SetRenderTarget(ren, mbAcc); SDL_SetTextureBlendMode(mbScene, SDL_BLENDMODE_NONE); SDL_RenderCopy(ren, mbScene, NULL, NULL); SDL_SetTextureBlendMode(mbScene, SDL_BLENDMODE_BLEND); mbAccValid = true;
             } else mbAccValid = false;
             SDL_SetRenderTarget(ren, NULL);
-            float fish = scoped ? 0.0f : 0.42f * (1 - 0.5f * gun.ads.x);
+            float fish = scoped ? 0.0f : 0.26f * (1 - 0.5f * gun.ads.x);
             if (fish > 0.01f) drawFisheye(src, fish); else SDL_RenderCopy(ren, src, NULL, NULL);
         }
         SDL_RenderCopy(ren, vignetteTex, NULL, NULL);
@@ -5872,9 +5872,10 @@ int main(int argc, char* argv[]) {
             float ts = (b == B_FIRE ? 5.0f : 3.2f) * u; if (strlen(B.label) > 5) ts *= 0.78f;
             drawText(B.label, B.x, B.y - ts * 3.5f, ts, 235, 230, 215, (Uint8)(active ? 255 : 180), 1);
         }
-        if (stickOn && !dead) {
-            fillCircle(stickOX, stickOY, 110 * u, 20, 20, 20, 70); ringCircle(stickOX, stickOY, 110 * u, 3 * u, 220, 215, 200, 90);
-            fillCircle(stickCX, stickCY, 48 * u, 210, 205, 190, 110);
+        if (!dead) {
+            float bx = stickOn ? stickOX : 190 * u, by = stickOn ? stickOY : H - 210 * u;
+            fillCircle(bx, by, 110 * u, 20, 20, 20, 70); ringCircle(bx, by, 110 * u, 3 * u, 220, 215, 200, stickOn ? 120 : 70);
+            fillCircle(stickOn ? stickCX : bx, stickOn ? stickCY : by, 48 * u, 210, 205, 190, stickOn ? 130 : 70);
         }
         // ammo + health
         {
