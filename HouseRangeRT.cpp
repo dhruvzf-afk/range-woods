@@ -3017,57 +3017,76 @@ static void buildDeagle() {
     const float K = 0.000355f;
     auto Z = [K](float px) { return -0.09f + (px - 188) * K; };
     auto Y = [K](float py) { return -0.082f + (310 - py) * K; };
-    auto SP = [&](std::initializer_list<std::pair<float, float>> pts, float x0, float x1, int mat, float bias = 0) {
+    typedef std::vector<std::pair<float, float>> Poly;
+    auto SPv = [&](const Poly& pts, float x0, float x1, int mat, float bias = 0) {
         std::vector<float> pz, py; for (auto& p : pts) { pz.push_back(Z(p.first)); py.push_back(Y(p.second)); } gSide(pz, py, x0, x1, mat, bias); };
+    // stepped slabs give a rounded, bevelled edge instead of a raw box: outline shrunk by 'in' pixels about its centre
+    auto bevelled = [&](const Poly& pts, float hw, int mat, float inpx) {
+        float cx = 0, cy = 0; for (auto& p : pts) { cx += p.first; cy += p.second; } cx /= pts.size(); cy /= pts.size();
+        Poly q; for (auto& p : pts) { float dx = p.first - cx, dy = p.second - cy, l = sqrtf(dx * dx + dy * dy); float k = l > 1 ? (l - inpx) / l : 1; q.push_back({cx + dx * k, cy + dy * k}); }
+        SPv(q, -hw, hw, mat); SPv(pts, -hw * 0.9f, hw * 0.9f, mat); };
     GPc = &gp[GP_DEAGLE];
-    // fixed barrel with its long top rail, ported muzzle and front sight
-    SP({{372, 30}, {842, 30}, {842, 100}, {372, 100}}, -0.0115f, 0.0115f, GM_STEEL);
-    gRail(-0.0062f, 0.0062f, Y(30), Z(385), Z(800), GM_STEEL);
-    for (int sd = -1; sd <= 1; sd += 2) gBox(sd > 0 ? 0.0115f : -0.0119f, Y(60), Z(520), sd > 0 ? 0.0119f : -0.0115f, Y(57), Z(800), GM_DARK, 1, -0.0004f);   // long barrel groove
-    gDisc(v3(0, Y(65), Z(842) + 0.0002f), v3(0, 0, 1), 0.0082f, 18, GM_DARK, -0.0006f);
-    SP({{790, 30}, {796, 6}, {832, 6}, {838, 30}}, -0.0026f, 0.0026f, GM_STEEL);
-    // frame: beavertail, tang, long dust cover
-    SP({{5, 176}, {40, 164}, {112, 150}, {812, 150}, {812, 160}, {790, 172}, {450, 176}, {330, 180}, {290, 176}, {145, 172}, {60, 178}}, -0.0128f, 0.0128f, GM_STEEL);
-    SP({{40, 56}, {64, 50}, {108, 62}, {108, 96}, {80, 88}, {52, 72}}, -0.0042f, 0.0042f, GM_STEEL);   // hammer spur
-    for (int k = 0; k < 5; k++) gBox(-0.0043f, Y(80 - k * 4), Z(52 + k * 5), 0.0043f, Y(78 - k * 4), Z(52 + k * 5) + 0.003f, GM_DARK, 1, -0.0004f);
-    gGripLoft(DE_GT, DE_GB, 0.0172f, 0.0255f, 0.0245f, GM_RUBBER, 0.0f, 0.05f, 0.08f);
-    gBox(-0.0118f, -0.04f, -0.122f, 0.0118f, -0.03f, -0.07f, GM_STEEL);
-    for (int sd = -1; sd <= 1; sd += 2) for (int k = 0; k < 14; k++) {   // stippled rubber panels
-        float t = 0.2f + (k / 2) * 0.1f, o = (k & 1) ? -0.008f : 0.008f;
-        V3 c = lerp3(DE_GT, DE_GB, t) + v3(sd * 0.0185f, 0, 0) + norm(cross(v3(1, 0, 0), norm(DE_GT - DE_GB))) * o;
-        gDisc(c, v3((float)sd, 0, 0), 0.0028f, 8, GM_DARK, -0.0004f, -1, 0, 0.6f);
+    // ---- barrel (fixed): wedge shroud with a long rail, groove, muzzle crown and front sight
+    SPv({{372, 30}, {842, 30}, {842, 100}, {372, 100}}, -0.0115f, 0.0115f, GM_NIT);
+    gRail(-0.0062f, 0.0062f, Y(30), Z(385), Z(800), GM_NIT);
+    gBox(-0.0066f, Y(31), Z(380), 0.0066f, Y(30) + 0.0006f, Z(842), GM_GMET);   // bright top of the rail
+    for (int sd = -1; sd <= 1; sd += 2) gBox(sd > 0 ? 0.0115f : -0.0119f, Y(64), Z(520), sd > 0 ? 0.0119f : -0.0115f, Y(61), Z(800), GM_DARK, 1, -0.0004f);   // long barrel groove
+    gDisc(v3(0, Y(65), Z(842) + 0.0002f), v3(0, 0, 1), 0.0096f, 20, GM_GMET, -0.0003f);
+    gDisc(v3(0, Y(65), Z(842) + 0.0004f), v3(0, 0, 1), 0.0074f, 20, GM_DARK, -0.0007f);
+    SPv({{790, 30}, {796, 6}, {832, 6}, {838, 30}}, -0.0026f, 0.0026f, GM_NIT);
+    gBox(-0.0008f, Y(24), Z(822), 0.0008f, Y(10), Z(826), GM_STEEL, 1, -0.0004f);   // sight dot
+    // ---- frame: beavertail, tang, long dust cover, solid body round the trigger
+    bevelled({{5, 176}, {38, 162}, {108, 150}, {330, 148}, {812, 148}, {814, 160}, {792, 174}, {452, 178}, {447, 192}, {330, 198}, {300, 178}, {150, 174}, {62, 182}}, 0.0128f, GM_PARK, 3.0f);
+    SPv({{40, 56}, {64, 50}, {108, 62}, {108, 96}, {80, 88}, {52, 72}}, -0.0042f, 0.0042f, GM_NIT);   // hammer spur
+    for (int k = 0; k < 5; k++) gBox(-0.0043f, Y(80 - k * 4), Z(52 + k * 5), 0.0043f, Y(78 - k * 4), Z(52 + k * 5) + 0.003f, GM_GMET, 1, -0.0004f);
+    // ---- grip: flat panelled sides with a stippled rubber insert, a back strap and a magazine base plate
+    {
+        Poly g = {{148, 160}, {292, 166}, {284, 200}, {268, 300}, {248, 400}, {236, 458}, {75, 440}, {64, 420}, {78, 350}, {105, 270}, {128, 205}};
+        SPv(g, -0.0146f, 0.0146f, GM_PARK);
+        Poly in = {{160, 174}, {280, 178}, {274, 210}, {258, 300}, {240, 400}, {230, 446}, {88, 430}, {80, 418}, {92, 352}, {116, 274}, {140, 208}};
+        for (int sd = -1; sd <= 1; sd += 2) SPv(in, sd > 0 ? 0.0146f : -0.0171f, sd > 0 ? 0.0171f : -0.0146f, GM_RUBBER);
+        for (int sd = -1; sd <= 1; sd += 2) for (int r = 0; r < 12; r++) for (int c = 0; c < 6; c++) {   // stipple
+            float t = 0.08f + r * 0.075f, back = lerpf(150, 82, t) + 12, front = lerpf(278, 238, t) - 10, px = lerpf(back, front, (c + ((r & 1) ? 0.5f : 0.0f) + 0.3f) / 6.0f), py = 186 + t * 250;
+            gDisc(v3(sd * 0.0172f, Y(py), Z(px)), v3((float)sd, 0, 0), 0.0011f, 6, GM_DARK, -0.0003f);
+        }
+        for (int sd = -1; sd <= 1; sd += 2) { gScrew(v3(sd * 0.0172f, Y(215), Z(205)), v3((float)sd, 0, 0), 0.0024f, GM_GMET); gScrew(v3(sd * 0.0172f, Y(395), Z(150)), v3((float)sd, 0, 0), 0.0022f, GM_GMET); }
+        gDisc(v3(0.0172f, Y(300), Z(170)), v3(1, 0, 0), 0.0078f, 14, GM_GMET, -0.0003f);   // maker's badge
+        gDisc(v3(0.0173f, Y(300), Z(170)), v3(1, 0, 0), 0.0050f, 14, GM_DARK, -0.0007f);
+        SPv({{98, 452}, {268, 468}, {270, 490}, {100, 474}}, -0.0176f, 0.0176f, GM_GMET);   // magazine base plate
     }
-    { std::vector<V3> path; const float gp_[7][2] = {{447, 176}, {452, 222}, {430, 255}, {388, 268}, {350, 258}, {325, 228}, {305, 192}};
+    // ---- trigger guard (thick, hooked) and trigger
+    { std::vector<V3> path; const float gp_[7][2] = {{447, 178}, {455, 224}, {432, 258}, {388, 272}, {348, 260}, {322, 228}, {302, 194}};
       for (int i = 0; i < 7; i++) path.push_back(v3(0, Y(gp_[i][1]), Z(gp_[i][0])));
-      gTube(path, 0.0068f, 0.0058f, GM_STEEL, v3(0, Y(222), Z(385))); }
-    { std::vector<V3> path = {v3(0, Y(190), Z(378)), v3(0, Y(212), Z(364)), v3(0, Y(238), Z(346))};
-      gTube(path, 0.0036f, 0.0034f, GM_STEEL, v3(0, Y(225), Z(420))); }
-    gBox(-0.0146f, Y(176), Z(395), -0.0132f, Y(160), Z(472), GM_STEEL);   // slide stop
-    gBox(-0.015f, -0.045f, -0.065f, -0.0132f, -0.036f, -0.054f, GM_STEEL);    // mag release
-    for (int sd = -1; sd <= 1; sd += 2) { gScrew(v3(sd * 0.0129f, Y(236), Z(330)), v3((float)sd, 0, 0), 0.0024f, GM_STEEL); gScrew(v3(sd * 0.0129f, Y(172), Z(250)), v3((float)sd, 0, 0), 0.0022f, GM_STEEL); }
-    // slide (moves): serrations, safety, ejection port, rear sight
+      gTube(path, 0.0066f, 0.0088f, GM_PARK, v3(0, Y(225), Z(385))); }
+    { std::vector<V3> path = {v3(0, Y(192), Z(380)), v3(0, Y(212), Z(366)), v3(0, Y(240), Z(348))};
+      gTube(path, 0.0034f, 0.0042f, GM_GMET, v3(0, Y(225), Z(430))); }
+    gBox(-0.0146f, Y(178), Z(395), -0.0130f, Y(160), Z(474), GM_GMET);   // slide stop lever
+    gBox(-0.0156f, Y(215), Z(330), -0.0134f, Y(203), Z(348), GM_GMET);   // mag release button
+    // ---- slide (moves)
     GPc = &gp[GP_DESLIDE];
-    SP({{105, 64}, {120, 48}, {770, 48}, {778, 60}, {778, 140}, {768, 148}, {135, 148}, {112, 130}, {105, 100}}, -0.0158f, 0.0158f, GM_STEEL);
-    SP({{140, 50}, {146, 12}, {158, 6}, {196, 6}, {204, 50}}, -0.0075f, 0.0075f, GM_STEEL);   // rear sight blade
+    bevelled({{105, 64}, {120, 48}, {770, 48}, {778, 60}, {778, 140}, {768, 148}, {135, 148}, {112, 130}, {105, 100}}, 0.0158f, GM_NIT, 3.0f);
+    gBox(-0.0140f, Y(48) - 0.0001f, Z(124), 0.0140f, Y(48) + 0.0004f, Z(766), GM_GMET);   // polished top edge
+    for (int sd = -1; sd <= 1; sd += 2) gBox(sd > 0 ? 0.0140f : -0.0146f, Y(148) + 0.0004f, Z(138), sd > 0 ? 0.0146f : -0.0140f, Y(148) + 0.0009f, Z(764), GM_GMET);
+    SPv({{140, 50}, {146, 12}, {158, 6}, {196, 6}, {204, 50}}, -0.0075f, 0.0075f, GM_NIT);   // rear sight blade
     gBox(-0.0016f, Y(26), Z(204), 0.0016f, Y(8), Z(204) + 0.0006f, GM_DARK, 1, -0.0004f);
-    { V3 ey = norm(v3(0, 90, 25)), ez = norm(v3(0, -25, 90)); float hl = 0.5f * sqrtf(90 * 90 + 25 * 25) * K;
-      for (int sd = -1; sd <= 1; sd += 2) for (int k = 0; k < 11; k++) { float px = 238 + k * 11.0f;
-          V3 c = v3(sd * 0.0159f, Y(95), Z(px));
-          gOBox(c, v3(1, 0, 0), ey, ez, 0.0006f, hl * 0.95f, 0.0007f, GM_DARK, -0.0004f); } }
-    gBox(0.0158f, Y(112), Z(560), 0.0164f, Y(78), Z(650), GM_DARK, 1, -0.0005f);   // ejection port
-    for (int sd = -1; sd <= 1; sd += 2) {
+    gBox(-0.0075f, Y(7), Z(150), 0.0075f, Y(6) + 0.0004f, Z(194), GM_GMET);
+    { V3 ey = norm(v3(0, 90, 55)), ez = norm(v3(0, -55, 90)); float hl = 0.5f * sqrtf(90 * 90 + 55 * 55) * K;
+      for (int sd = -1; sd <= 1; sd += 2) for (int k = 0; k < 10; k++) { float px = 232 + k * 12.5f;
+          V3 c = v3(sd * 0.0159f, Y(98), Z(px));
+          gOBox(c, v3(1, 0, 0), ey, ez, 0.0006f, hl * 0.9f, 0.00075f, GM_DARK, -0.0004f); } }
+    gBox(0.0158f, Y(114), Z(560), 0.0164f, Y(76), Z(650), GM_DARK, 1, -0.0005f);   // ejection port
+    for (int sd = -1; sd <= 1; sd += 2) {   // ambidextrous safety
         V3 c = v3(sd * 0.0166f, Y(62), Z(155));
-        gCylA(c - v3(sd * 0.0008f, 0, 0), c + v3(sd * 0.0012f, 0, 0), 0.0068f, 14, GM_STEEL, true);
-        gBox(sd > 0 ? 0.0166f : -0.0178f, Y(62) + 0.001f, Z(150), sd > 0 ? 0.0178f : -0.0166f, Y(62) + 0.006f, Z(205), GM_STEEL);
+        gCylA(c - v3(sd * 0.0008f, 0, 0), c + v3(sd * 0.0012f, 0, 0), 0.0068f, 16, GM_GMET, true);
+        gBox(sd > 0 ? 0.0166f : -0.0178f, Y(62) + 0.001f, Z(150), sd > 0 ? 0.0178f : -0.0166f, Y(62) + 0.006f, Z(205), GM_GMET);
         if (sd < 0) gDisc(c + v3(-0.0014f, -0.0025f, 0.002f), v3(-1, 0, 0), 0.0012f, 8, GM_RED, -0.0006f);
     }
-    // 7-round steel magazine
+    // ---- 7-round steel magazine
     GPc = &gp[GP_DEMAG];
     { V3 T = norm(DE_GB - DE_GT), top = DE_GT + T * 0.004f + v3(0, 0, 0.003f), bot = top + T * 0.103f;
       gOBoxSeg(top, bot, v3(1, 0, 0), 0.0112f, 0.0215f, 6, GM_SATIN);
       V3 F = norm(cross(v3(1, 0, 0), -T));
-      gOBox(bot + T * 0.004f, v3(1, 0, 0), -T, F, 0.0158f, 0.0045f, 0.0262f, GM_STEEL);
-      gRound(top - T * 0.003f - F * 0.016f, F, 0.0068f, 0.022f, 0.01f, GM_BRASS); }
+      (void)F; }
 }
 
 // ---------- M24 SWS (Remington 700 action, HS composite stock, 10x scope) ----------
@@ -3415,7 +3434,7 @@ static void buildSW1917() {
 static void buildMarkings() {
     for (int sd = -1; sd <= 1; sd += 2) {
         GPc = &gp[GP_GLSLIDE]; gFlankDecal(sd * 0.01285f, sd, 0.004f, 0.070f, 0.0055f, 0.0150f, GM_NIT, T_GMARK, 0.0f, 0.0f, 14 * 6 / 128.0f, 0.25f, 4, 1);
-        GPc = &gp[GP_DESLIDE]; gFlankDecal(sd * 0.0159f, sd, 0.02f, 0.076f, -0.0165f, -0.0080f, GM_STEEL, T_GMARK, 0.0f, 0.25f, 18 * 6 / 128.0f, 0.5f, 4, 1);
+        GPc = &gp[GP_DESLIDE]; gFlankDecal(sd * 0.0159f, sd, 0.02f, 0.076f, -0.0165f, -0.0080f, GM_NIT, T_GMARK, 0.0f, 0.25f, 18 * 6 / 128.0f, 0.5f, 4, 1);
         GPc = &gp[GP_FRAME];   gFlankDecal(sd * 0.0090f, sd, 0.075f, 0.165f, -0.0040f, 0.0030f, GM_STEEL, T_GMARK, 0.0f, 0.5f, 19 * 6 / 128.0f, 0.75f, 5, 1);
         GPc = &gp[GP_M4];      gFlankDecal(sd * 0.01325f, sd, 0.026f, 0.088f, -0.0300f, -0.0180f, GM_PARK, T_GMARK, 0.0f, 0.75f, 20 * 6 / 128.0f, 1.0f, 4, 1);
     }
