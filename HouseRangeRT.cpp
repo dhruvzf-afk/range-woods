@@ -3018,6 +3018,9 @@ static void buildDeagle() {
         if (sd < 0) gDisc(c + v3(-0.0014f, -0.0025f, 0.002f), v3(-1, 0, 0), 0.0012f, 8, GM_RED, -0.0006f);
     }
     gBox(-0.0095f, 0.0262f, -0.122f, -0.0022f, 0.0335f, -0.108f, GM_STEEL); gBox(0.0022f, 0.0262f, -0.122f, 0.0095f, 0.0335f, -0.108f, GM_STEEL);
+    gRail(-0.0062f, 0.0062f, 0.0262f, -0.098f, 0.026f, GM_STEEL);   // rail runs on over the slide, one long picatinny strip
+    { M3 Rr = rotX(0.72f); for (int sd = -1; sd <= 1; sd += 2) { V3 c = v3(sd * 0.0160f, 0.0035f, 0.012f); gOBox(c, v3(1, 0, 0), mapply(Rr, v3(0, 1, 0)), mapply(Rr, v3(0, 0, 1)), 0.0007f, 0.027f, 0.0012f, GM_DARK, -0.0004f); } }
+
     gBox(-0.0022f, 0.0262f, -0.122f, 0.0022f, 0.0285f, -0.108f, GM_STEEL);
     // 7-round steel magazine
     GPc = &gp[GP_DEMAG];
@@ -3539,7 +3542,7 @@ struct WDef {
 };
 static const WDef WD[W_COUNT] = {
     {"REVOLVER", ".50 MAGNUM", 6, 60, 0.42f, false, 170, 1, 0.012f, 0.002f, 14.0f, 1.9f, 3.0f, 3.2f, 0.035f, S_SHOT,
-     {0.065f, -0.13f, 0.32f}, -0.10f, 0.13f, {0, -0.06f, -0.08f}, {0, 0.0188f, -0.034f}, 0.30f, 1.15f,
+     {0.05f, -0.102f, 0.48f}, -0.10f, 0.13f, {0, -0.06f, -0.08f}, {0, 0.0188f, -0.034f}, 0.30f, 1.15f,
      {0, 0, 0.215f}, {0, 0, 0}, {0, -0.02f, 0.03f}, 0.255f, 1, 1.0f, 0.08f},
     {"M4 CARBINE", "5.56 NATO", 30, 210, 0.075f, true, 38, 1, 0.022f, 0.003f, 2.4f, 0.8f, 1.2f, 0.7f, 0.011f, S_M4,
      {0.10f, -0.155f, 0.33f}, -0.12f, 0.09f, {0, -0.062f, -0.057f}, {0, 0.113f, -0.092f}, 0.18f, 1.35f,
@@ -3551,7 +3554,7 @@ static const WDef WD[W_COUNT] = {
      {0.125f, -0.15f, 0.37f}, -0.15f, 0.15f, {0, -0.063f, -0.072f}, {0, 0.128f, -0.16f}, 0.10f, 5.0f,
      {0, 0.05f, 0.975f}, {0.022f, 0.054f, 0.035f}, {0, 0.02f, 0.22f}, 1.2f, 4, 1.6f, 0.12f},
     {"GLOCK 18", "9MM", 33, 198, 0.052f, true, 30, 1, 0.032f, 0.008f, 4.2f, 1.1f, 1.8f, 0.55f, 0.010f, S_G18,
-     {0.065f, -0.13f, 0.32f}, -0.10f, 0.13f, {0, -0.06f, -0.06f}, {0, 0.0262f, -0.073f}, 0.30f, 1.15f,
+     {0.05f, -0.102f, 0.48f}, -0.10f, 0.13f, {0, -0.06f, -0.06f}, {0, 0.0262f, -0.073f}, 0.30f, 1.15f,
      {0, 0, 0.114f}, {0.013f, 0.012f, 0.01f}, {0, -0.03f, 0.0f}, 0.26f, 1, 0.75f, 0.08f},
     {"M24 SWS", "7.62 NATO", 5, 40, 0.3f, false, 260, 1, 0.03f, 0.0f, 7.5f, 3.0f, 1.2f, 3.8f, 0.045f, S_M24,
      {0.125f, -0.15f, 0.37f}, -0.15f, 0.15f, {0, -0.065f, -0.095f}, {0, 0.093f, -0.193f}, 0.085f, 6.0f,
@@ -3560,10 +3563,10 @@ static const WDef WD[W_COUNT] = {
      {0.05f, -0.106f, 0.5f}, -0.10f, 0.13f, {0, -0.07f, -0.09f}, {0, 0.0335f, -0.115f}, 0.33f, 1.15f,
      {0, 0, 0.17f}, {0.016f, 0.012f, -0.015f}, {0, -0.035f, 0.0f}, 0.31f, 2, 1.25f, 0.08f},
     {"TAURUS PT92", "9MM", 15, 105, 0.11f, false, 32, 1, 0.020f, 0.004f, 6.5f, 1.4f, 2.2f, 1.0f, 0.016f, S_PT92,
-     {0.066f, -0.135f, 0.33f}, -0.10f, 0.13f, {0, -0.052f, -0.058f}, {0, 0.0262f, -0.054f}, 0.30f, 1.15f,
+     {0.05f, -0.106f, 0.49f}, -0.10f, 0.13f, {0, -0.052f, -0.058f}, {0, 0.0262f, -0.054f}, 0.30f, 1.15f,
      {0, 0.0115f, 0.121f}, {0.0125f, 0.0185f, -0.010f}, {0, -0.03f, 0.012f}, 0.27f, 1, 0.8f, 0.08f},
     {"S&W MODEL 1917", ".45 ACP", 6, 60, 0.36f, false, 105, 1, 0.013f, 0.0025f, 10.0f, 1.7f, 2.6f, 2.4f, 0.03f, S_SW,
-     {0.065f, -0.13f, 0.32f}, -0.10f, 0.13f, {0, -0.06f, -0.08f}, {0, 0.0158f, -0.061f}, 0.31f, 1.15f,
+     {0.05f, -0.102f, 0.48f}, -0.10f, 0.13f, {0, -0.06f, -0.08f}, {0, 0.0158f, -0.061f}, 0.31f, 1.15f,
      {0, 0, 0.192f}, {0, 0, 0}, {0, -0.025f, 0.03f}, 0.26f, 1, 1.0f, 0.08f}};
 static const V3 MAGC[W_COUNT] = {{0, 0, 0}, {0, -0.09f, 0.08f}, {0, 0, 0}, {0, -0.05f, 0.075f}, {0, -0.103f, -0.063f}, {0, 0, 0}, {0, -0.09f, -0.092f}, {0, -0.075f, -0.058f}, {0, 0, 0}};
 static const int MAGPART[W_COUNT] = {-1, GP_M4MAG, -1, GP_SNMAG, GP_GLMAG, -1, GP_DEMAG, GP_PTMAG, -1};
@@ -3986,7 +3989,8 @@ static void collideCircle(V3& p, float R) {
         } else { float d = sqrtf(d2); p.x = cx + dx / d * R; p.z = cz + dz / d * R; }
     });
 }
-static bool inForest(V3 p) { return !(p.x > -9 && p.x < 34 && p.z > -3 && p.z < 147); }   // the open field (the range is the safe zone)
+static bool inForest(V3 p) { return !(p.x > -9 && p.x < 34 && p.z > -3 && p.z < 147); }
+static bool farFromRange(V3 p) { return !(p.x > -50 && p.x < 75 && p.z > -45 && p.z < 190); }   // spawns keep well away from the range   // the open field (the range is the safe zone)
 
 // they come out of the dark between the trees, out of your view if they can
 static Zombie makeZombie(V3 p) {
@@ -4011,7 +4015,7 @@ static bool spawnZombie() {
         float a = frand() * 2 * PI, d = 17 + frand() * 11;
         V3 sp = v3(player.x + sinf(a) * d, 0, player.z + cosf(a) * d);
         if (sp.x < MX0 + 3 || sp.x > MX1 - 3 || sp.z < MZ0 + 3 || sp.z > MZ1 - 3) continue;
-        if (!inForest(sp)) continue;
+        if (!farFromRange(sp)) continue;
         int c = navCZ(sp.z) * GW + navCX(sp.x); if (navBlock[c] || navDist[c] >= NAV_INF) continue;
         float fr = dot(norm(v3(sp.x, 1.5f, sp.z) - camPos), camF);
         float sc = (fr < 0.3f ? 2.0f : 0.0f) + frand();
@@ -4032,7 +4036,7 @@ static void spawnHerd(float minD, float maxD) {
         for (int i = 0; i < n; i++) {
             int row = i / 6, col = i % 6;
             V3 p = c + rt * ((col - 2.5f) * 1.9f + frand2() * 0.5f) - fw * (row * 2.0f + frand2() * 0.5f);
-            if (!inForest(p) || navBlock[navCZ(p.z) * GW + navCX(p.x)]) continue;
+            if (!farFromRange(p) || navBlock[navCZ(p.z) * GW + navCX(p.x)]) continue;
             Zombie z = makeZombie(p); z.yaw = heading; z.seen = true;
             if (i % 5 == 4) { z.runner = true; z.speed = 2.0f + frand() * 0.4f; } else { z.runner = false; z.speed = hs * (0.92f + frand() * 0.16f); }
             zombies.push_back(z);
@@ -4204,6 +4208,14 @@ static void updateZombies(float dt) {
             if (l < 0.55f && l > 1e-4f) z.vel = z.vel + d * ((0.55f - l) / l * 4.0f * dt * 10);
         }
         z.p = z.p + z.vel * dt;
+        {   // the range is a safe zone: zombies are stopped at its edge
+            const float M = 7;
+            if (z.p.x > -9 - M && z.p.x < 34 + M && z.p.z > -3 - M && z.p.z < 147 + M) {
+                float dl = z.p.x - (-9 - M), dr = (34 + M) - z.p.x, db = z.p.z - (-3 - M), df = (147 + M) - z.p.z, m = std::min(std::min(dl, dr), std::min(db, df));
+                if (m == dl) { z.p.x = -9 - M; z.vel.x = std::min(z.vel.x, 0.0f); } else if (m == dr) { z.p.x = 34 + M; z.vel.x = std::max(z.vel.x, 0.0f); }
+                else if (m == db) { z.p.z = -3 - M; z.vel.z = std::min(z.vel.z, 0.0f); } else { z.p.z = 147 + M; z.vel.z = std::max(z.vel.z, 0.0f); }
+            }
+        }
         collideCircle(z.p, 0.24f); z.p.y = terrainH(z.p.x, z.p.z);
         { V3 d = v3(player.x - z.p.x, 0, player.z - z.p.z); float l = len(d);
           if (l < 0.5f && l > 1e-4f) { V3 push = d * ((0.5f - l) / l * 0.5f); player = player + push; z.p = z.p - push; } }
@@ -4817,6 +4829,21 @@ static float stickX = 0, stickY = 0; static bool stickOn = false; static float s
 static char msg[64] = ""; static float msgT = 0;
 static char prompt[64] = "";
 static float uiScale = 1;
+static float stickBX = 0, stickBY = 0, stickR = 170;                 // joystick base + size (customisable)
+static float ctlX[B_COUNT + 1], ctlY[B_COUNT + 1], ctlS[B_COUNT + 1];   // per-control saved position (fraction of screen, <0 = default) and size multiplier
+static bool settingsOpen = false; static int selItem = -1;
+static void ctlReset() { for (int i = 0; i <= B_COUNT; i++) { ctlX[i] = ctlY[i] = -1; ctlS[i] = 1; } }
+static const char* ctlFile() {
+    static char p[700]; static bool done = false;
+    if (!done) { done = true; p[0] = 0; char* b = SDL_GetPrefPath("rangewoods", "game"); if (b) { snprintf(p, sizeof p, "%scontrols.cfg", b); SDL_free(b); } }
+    return p;
+}
+static void ctlSave() { const char* fn = ctlFile(); if (!fn[0]) return; FILE* fp = fopen(fn, "w"); if (!fp) return; for (int i = 0; i <= B_COUNT; i++) fprintf(fp, "%d %f %f %f\n", i, ctlX[i], ctlY[i], ctlS[i]); fclose(fp); }
+static void ctlLoad() {
+    ctlReset(); const char* fn = ctlFile(); if (!fn[0]) return; FILE* fp = fopen(fn, "r"); if (!fp) return;
+    int i; float a, b, c; while (fscanf(fp, "%d %f %f %f", &i, &a, &b, &c) == 4) if (i >= 0 && i <= B_COUNT && c >= 0.4f && c <= 2.5f && a < 1.2f && b < 1.2f) { ctlX[i] = a; ctlY[i] = b; ctlS[i] = c; }
+    fclose(fp);
+}
 
 static void layoutButtons() {
     float u = H / 1080.0f; uiScale = u;
@@ -4828,7 +4855,10 @@ static void layoutButtons() {
     btns[B_INSPECT] = {W - 430 * u, H - 520 * u, 56 * u, 0, "INSPECT"};
     btns[B_LIGHT] = {W - 105 * u, H - 660 * u, 52 * u, 0, "LIGHT"};
     btns[B_RUN] = {150 * u, H - 560 * u, 64 * u, 0, "RUN"};
+    for (int b = 0; b < B_COUNT; b++) { if (ctlX[b] >= 0) { btns[b].x = ctlX[b] * W; btns[b].y = ctlY[b] * H; } btns[b].r *= ctlS[b]; }
+    stickBX = ctlX[B_COUNT] >= 0 ? ctlX[B_COUNT] * W : 245 * u; stickBY = ctlX[B_COUNT] >= 0 ? ctlY[B_COUNT] * H : H - 255 * u; stickR = 170 * u * ctlS[B_COUNT];
 }
+static void ctlPin(int i) { if (ctlX[i] >= 0) return; if (i < B_COUNT) { ctlX[i] = btns[i].x / W; ctlY[i] = btns[i].y / H; } else { ctlX[i] = stickBX / W; ctlY[i] = stickBY / H; } }
 static void fillCircle(float cx, float cy, float r, Uint8 R, Uint8 G, Uint8 B, Uint8 A) {
     static Vtx v[3 * 48]; int n = 0;
     for (int i = 0; i < 48; i++) {
@@ -6084,11 +6114,16 @@ int main(int argc, char* argv[]) {
     time_t startClock = time(nullptr);
 
     (void)argc; (void)argv;
+    ctlLoad();
+#ifdef TESTSET
+    settingsOpen = true; selItem = B_FIRE;
+#endif
 
     while (running) {
         Uint64 framePC = SDL_GetPerformanceCounter();
         float dt = (float)std::min((double)(framePC - lastPC) / (double)pfreq, 0.05); lastPC = framePC;
         fpsFrames++; fpsAcc += dt; if (fpsAcc >= 0.5f) { fpsShow = fpsFrames / fpsAcc; msShow = msAcc / fpsFrames * 1000; fpsFrames = 0; fpsAcc = 0; msAcc = 0; }
+        if (settingsOpen) dt = 1e-4f;   // the game holds still while you edit the controls
         tNow += dt;
         int ow = W, oh = H;
         SDL_GetRendererOutputSize(ren, &W, &H);
@@ -6102,7 +6137,7 @@ int main(int argc, char* argv[]) {
             else if (e.type == SDL_RENDER_TARGETS_RESET || e.type == SDL_RENDER_DEVICE_RESET) mbAccValid = false;
             else if (e.type == SDL_KEYDOWN || e.type == SDL_KEYUP) {
                 bool dn = e.type == SDL_KEYDOWN; SDL_Keycode k = e.key.keysym.sym;
-                if (k == SDLK_AC_BACK || k == SDLK_ESCAPE) running = false;
+                if (k == SDLK_AC_BACK || k == SDLK_ESCAPE) { if (dn && settingsOpen) { settingsOpen = false; selItem = -1; ctlSave(); } else if (dn) running = false; }
                 if (k == SDLK_w) keys[0] = dn; if (k == SDLK_s) keys[1] = dn; if (k == SDLK_a) keys[2] = dn; if (k == SDLK_d) keys[3] = dn;
                 if (k == SDLK_LEFT) keyLookX = dn ? -1.0f : 0.0f; if (k == SDLK_RIGHT) keyLookX = dn ? 1.0f : 0.0f;
                 if (k == SDLK_UP) keyLookY = dn ? 1.0f : 0.0f; if (k == SDLK_DOWN) keyLookY = dn ? -1.0f : 0.0f;
@@ -6118,6 +6153,27 @@ int main(int argc, char* argv[]) {
             } else if (e.type == SDL_FINGERDOWN) {
                 float x = e.tfinger.x * W, y = e.tfinger.y * H;
                 if (dead) { if (deadT > 1.5f) resetGame(); continue; }
+                if (settingsOpen) {
+                    int sl = -1; for (int i = 0; i < 10; i++) if (!touches[i].on) { sl = i; break; }
+                    if (sl < 0) continue;
+                    Touch& t = touches[sl]; t.on = true; t.id = e.tfinger.fingerId; t.x = t.ox = x; t.y = t.oy = y; t.btn = -1; t.role = 5;
+                    float u = uiScale, pw = 200 * u, ph = 66 * u, py = 80 * u; int hit = -1;
+                    for (int k = 0; k < 4; k++) { float cx = W * 0.5f + (k - 1.5f) * (pw + 14 * u); if (fabsf(x - cx) < pw * 0.5f && fabsf(y - py) < ph * 0.5f) hit = k; }
+                    if (hit >= 0) {
+                        if (hit < 2) { if (selItem >= 0) { ctlPin(selItem); ctlS[selItem] = clampf(ctlS[selItem] + (hit ? 0.1f : -0.1f), 0.5f, 2.0f); layoutButtons(); ctlSave(); } }
+                        else if (hit == 2) { ctlReset(); layoutButtons(); ctlSave(); selItem = -1; }
+                        else { settingsOpen = false; selItem = -1; ctlSave(); }
+                    } else {
+                        int best = -1; float bd = 1e9f;
+                        for (int b = 0; b < B_COUNT; b++) { float d = sqrtf(sq(x - btns[b].x) + sq(y - btns[b].y)); if (d < btns[b].r * 1.1f && d < bd) { best = b; bd = d; } }
+                        if (best < 0 && sq(x - stickBX) + sq(y - stickBY) < sq(stickR)) best = B_COUNT;
+                        if (best >= 0) { selItem = best; t.role = 4; t.btn = best; ctlPin(best); }
+                    }
+                    continue;
+                }
+                if (sq(x - (W - 70 * uiScale)) + sq(y - 150 * uiScale) < sq(48 * uiScale)) {   // settings button
+                    settingsOpen = true; selItem = -1; gun.fireHeld = false; stickOn = false; for (int i = 0; i < 10; i++) touches[i].on = false; continue;
+                }
                 int slot = -1; for (int i = 0; i < 10; i++) if (!touches[i].on) { slot = i; break; }
                 if (slot < 0) continue;
                 Touch& t = touches[slot]; t.on = true; t.id = e.tfinger.fingerId; t.x = t.ox = x; t.y = t.oy = y; t.btn = -1; t.role = 2;
@@ -6134,12 +6190,18 @@ int main(int argc, char* argv[]) {
                         case B_LIGHT: flashOn = !flashOn; play(S_FLASH, 0.6f); break;
                         case B_RUN: runOn = !runOn && stamina > 0.15f; if (runOn) { gun.aiming = false; gun.inspecting = false; } break;
                     }
-                } else if (x < W * 0.42f && !stickOn) { t.role = 1; stickOn = true; stickOX = 245 * uiScale; stickOY = H - 255 * uiScale; stickCX = x; stickCY = y; }
+                } else if ((x < W * 0.42f || sq(x - stickBX) + sq(y - stickBY) < sq(stickR * 1.3f)) && !stickOn) { t.role = 1; stickOn = true; stickOX = stickBX; stickOY = stickBY; stickCX = x; stickCY = y; }
             } else if (e.type == SDL_FINGERMOTION) {
                 for (int i = 0; i < 10; i++) {
                     Touch& t = touches[i]; if (!t.on || t.id != e.tfinger.fingerId) continue;
                     float x = e.tfinger.x * W, y = e.tfinger.y * H, dx = x - t.x, dy = y - t.y; t.x = x; t.y = y;
-                    if (t.role == 1) { stickCX = x; stickCY = y; }
+                    if (t.role == 4 && t.btn >= 0) {
+                        int q = t.btn;
+                        if (q < B_COUNT) { btns[q].x = clampf(btns[q].x + dx, btns[q].r, W - btns[q].r); btns[q].y = clampf(btns[q].y + dy, btns[q].r, H - btns[q].r); ctlX[q] = btns[q].x / W; ctlY[q] = btns[q].y / H; }
+                        else { stickBX = clampf(stickBX + dx, stickR, W - stickR); stickBY = clampf(stickBY + dy, stickR, H - stickR); ctlX[q] = stickBX / W; ctlY[q] = stickBY / H; }
+                    }
+                    else if (t.role == 5) { }
+                    else if (t.role == 1) { stickCX = x; stickCY = y; }
                     else if (t.role == 2 || (t.role == 3 && (t.btn == B_FIRE || t.btn == B_AIM))) {
                         if (gun.inspecting) { gun.inspYaw += dx / W * INSPECT_SENS; gun.inspPitch = clampf(gun.inspPitch - dy / W * INSPECT_SENS, -1.4f, 1.4f); gun.inspIdle = 0; }
                         else { float sens = LOOK_SENS / (1 + (WD[curW].zoom - 1) * gun.ads.x); lookDX += dx / W * sens; lookDY += dy / W * sens; }
@@ -6149,6 +6211,7 @@ int main(int argc, char* argv[]) {
                 for (int i = 0; i < 10; i++) {
                     Touch& t = touches[i]; if (!t.on || t.id != e.tfinger.fingerId) continue;
                     if (t.role == 1) stickOn = false;
+                    if (t.role == 4) ctlSave();
                     if (t.role == 3 && t.btn == B_FIRE) gun.fireHeld = false;
                     t.on = false;
                 }
@@ -6168,7 +6231,7 @@ int main(int argc, char* argv[]) {
         // ---------- MOVE (with acceleration, so it feels weighty) ----------
         float mx = 0, mz = 0;
         if (stickOn) {
-            float maxR = 170 * uiScale; float dx = stickCX - stickOX, dy = stickCY - stickOY, d = sqrtf(dx * dx + dy * dy);
+            float maxR = stickR; float dx = stickCX - stickOX, dy = stickCY - stickOY, d = sqrtf(dx * dx + dy * dy);
             if (d > maxR) { stickCX = stickOX + dx / d * maxR; stickCY = stickOY + dy / d * maxR; dx = stickCX - stickOX; dy = stickCY - stickOY; d = maxR; }
             stickX = dx / maxR; stickY = dy / maxR; mx = stickX; mz = -stickY;
         } else { stickX = stickY = 0; }
@@ -6343,9 +6406,35 @@ int main(int argc, char* argv[]) {
             drawText(B.label, B.x, B.y - ts * 3.5f, ts, 235, 230, 215, (Uint8)(active ? 255 : 180), 1);
         }
         if (!dead) {
-            float bx = stickOn ? stickOX : 245 * u, by = stickOn ? stickOY : H - 255 * u;
-            fillCircle(bx, by, 170 * u, 20, 20, 20, 70); ringCircle(bx, by, 170 * u, 3.5f * u, 220, 215, 200, stickOn ? 120 : 70);
-            fillCircle(stickOn ? stickCX : bx, stickOn ? stickCY : by, 72 * u, 210, 205, 190, stickOn ? 130 : 70);
+            float bx = stickBX, by = stickBY;
+            fillCircle(bx, by, stickR, 20, 20, 20, 70); ringCircle(bx, by, stickR, 3.5f * u, 220, 215, 200, stickOn ? 120 : 70);
+            fillCircle(stickOn ? stickCX : bx, stickOn ? stickCY : by, stickR * 0.42f, 210, 205, 190, stickOn ? 130 : 70);
+        }
+        if (!dead && !settingsOpen) {   // settings button
+            float gx = W - 70 * u, gy = 150 * u;
+            fillCircle(gx, gy, 38 * u, 18, 18, 18, 90); ringCircle(gx, gy, 38 * u, std::max(2.0f, 3.0f * u), 220, 215, 200, 110);
+            drawText("SET", gx, gy - 3.0f * 2.6f * u, 2.6f * u, 235, 230, 215, 190, 1);
+        }
+        if (settingsOpen) {
+            fillRect(0, 0, (float)W, (float)H, 0, 0, 0, 150);
+            for (int b = 0; b < B_COUNT; b++) {
+                Btn& B = btns[b]; bool sel = selItem == b;
+                fillCircle(B.x, B.y, B.r, 40, 40, 40, 190); ringCircle(B.x, B.y, B.r, std::max(3.0f, 5.0f * u), sel ? 255 : 220, sel ? 200 : 215, sel ? 60 : 200, sel ? 255 : 160);
+                float ts = (b == B_FIRE ? 5.0f : 3.2f) * u; if (strlen(B.label) > 5) ts *= 0.78f;
+                drawText(B.label, B.x, B.y - ts * 3.5f, ts, 240, 235, 220, 230, 1);
+            }
+            { bool sel = selItem == B_COUNT; fillCircle(stickBX, stickBY, stickR, 40, 40, 40, 150); ringCircle(stickBX, stickBY, stickR, std::max(3.0f, 5.0f * u), sel ? 255 : 220, sel ? 200 : 215, sel ? 60 : 200, sel ? 255 : 160);
+              fillCircle(stickBX, stickBY, stickR * 0.42f, 210, 205, 190, 150); drawText("MOVE", stickBX, stickBY - 3.0f * 3.2f * u, 3.2f * u, 20, 20, 20, 220, 1); }
+            const char* lab[4] = {"SIZE -", "SIZE +", "RESET", "DONE"}; float pw = 200 * u, ph = 66 * u, py = 80 * u;
+            for (int k = 0; k < 4; k++) {
+                float cx = W * 0.5f + (k - 1.5f) * (pw + 14 * u);
+                fillRect(cx - pw * 0.5f, py - ph * 0.5f, pw, ph, k == 3 ? 40 : 70, k == 3 ? 120 : 70, k == 3 ? 50 : 70, 230);
+                drawText(lab[k], cx, py - 3.5f * 3.6f * u, 3.6f * u, 245, 240, 225, 255, 1);
+            }
+            char sb[64];
+            if (selItem >= 0) snprintf(sb, sizeof sb, "%s   SIZE %d PERCENT", selItem < B_COUNT ? btns[selItem].label : "JOYSTICK", (int)(ctlS[selItem] * 100 + 0.5f)); else snprintf(sb, sizeof sb, "TAP A CONTROL TO SELECT IT");
+            drawText(sb, W * 0.5f, py + ph * 0.5f + 22 * u, 3.0f * u, 255, 215, 90, 240, 1);
+            drawText("DRAG ANY BUTTON OR THE JOYSTICK TO MOVE IT", W * 0.5f, py + ph * 0.5f + 64 * u, 2.6f * u, 225, 220, 205, 200, 1);
         }
         // ammo + health
         {
@@ -6386,7 +6475,7 @@ int main(int argc, char* argv[]) {
         }
         if (SHOW_FPS) { char b[32]; snprintf(b, sizeof b, "%d FPS  %.1f MS  %s", (int)(fpsShow + 0.5f), msShow, mbOK ? "FX" : "NOFX"); drawText(b, 30 * u, H - 30 * u, 2.2f * u, 200, 200, 190, 150, 0); }
         if (prompt[0] && !dead) drawText(prompt, W * 0.5f, H * 0.62f, 3.6f * u, 240, 235, 220, 220, 1);
-        if (msgT > 0) drawText(msg, W * 0.5f, H * 0.18f, 3.6f * u, 240, 230, 210, (Uint8)(255 * std::min(1.0f, msgT)), 1);
+        if (msgT > 0 && !settingsOpen) drawText(msg, W * 0.5f, H * 0.18f, 3.6f * u, 240, 230, 210, (Uint8)(255 * std::min(1.0f, msgT)), 1);
         if (gun.inspecting) drawText("DRAG TO TURN THE GUN", W * 0.5f, H - 60 * u, 2.8f * u, 220, 210, 190, 170, 1);
         if (dead) {
             float a = smooth(0.3f, 2.0f, deadT);
