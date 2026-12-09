@@ -1316,7 +1316,7 @@ static void gableHouse(float x0, float z0, float x1, float z1, float h, float rh
 }
 static void buildCastle(const Site& S, int var) {
     g_baseY = S.h; const int FL = F_COL | F_OCC | F_SOLID | F_AO;
-    Mat stone = mk(T_BRICK, 0.66f, 0.64f, 0.6f, 3.0f), stoneD = mk(T_BRICK, 0.52f, 0.5f, 0.48f, 3.0f), roof = mk(T_BRICK, 0.62f, 0.2f, 0.14f, 2.0f), wood = mk(T_DWOOD, 0.6f, 0.45f, 0.3f, 1.5f);
+    Mat stone = mk(T_PLASTER, 0.78f, 0.62f, 0.46f, 3.0f), stoneD = mk(T_PLASTER, 0.56f, 0.44f, 0.34f, 3.0f), roof = mk(T_BRICK, 0.62f, 0.2f, 0.14f, 2.0f), wood = mk(T_DWOOD, 0.6f, 0.45f, 0.3f, 1.5f);
     Mat iron = mk(T_BRUSH, 0.2f, 0.2f, 0.22f, 1.0f), cloth = (var & 1) ? mk(T_FABRIC, 0.12f, 0.15f, 0.5f, 1.0f) : mk(T_FABRIC, 0.75f, 0.1f, 0.1f, 1.0f), gold = mk(T_FABRIC, 0.8f, 0.65f, 0.15f, 1.0f), slit = mk(T_WHITE, 0.02f, 0.02f, 0.03f, -1);
     float cx = S.x, cz = S.z; const float HS = 34, T = 3.2f; float H = 11 + var, oldCell = g_cell; g_cell = 3.0f;
     // curtain walls (south one has the gate)
@@ -1415,7 +1415,7 @@ static void buildCastle(const Site& S, int var) {
 }
 static void buildFarm(const Site& S, int idx) {
     g_baseY = S.h; const int FL = F_COL | F_OCC | F_SOLID | F_AO; float x = S.x, z = S.z, oldCell = g_cell; g_cell = 1.5f;
-    Mat stone = mk(T_BRICK, 0.62f, 0.6f, 0.56f, 2.0f), plaster = mk(T_PLASTER, 0.82f, 0.78f, 0.68f, 2.0f), wood = mk(T_DWOOD, 0.58f, 0.44f, 0.3f, 1.5f), roofR = mk(T_BRICK, 0.58f, 0.22f, 0.15f, 2.0f);
+    Mat stone = mk(T_PLASTER, 0.8f, 0.74f, 0.64f, 2.0f), plaster = mk(T_PLASTER, 0.82f, 0.78f, 0.68f, 2.0f), wood = mk(T_DWOOD, 0.58f, 0.44f, 0.3f, 1.5f), roofR = mk(T_BRICK, 0.58f, 0.22f, 0.15f, 2.0f);
     Mat roofM = mk(T_CORR, 0.62f, 0.4f, 0.32f, 2.0f), iron = mk(T_BRUSH, 0.25f, 0.25f, 0.27f, 1.0f), bag = mk(T_FABRIC, 0.62f, 0.55f, 0.4f, 0.5f);
     auto R = [&](int k) { return hash2(idx, k, 3100 + idx); };
     switch (S.type) {
@@ -1826,7 +1826,7 @@ static void bakeLighting() {
             float ao2 = (0.62f + 0.38f * smooth(0.0f, 4.0f, p.y - S.h)) * (0.8f + 0.2f * hh);
             float south = std::max(0.0f, -n.z), west = std::max(0.0f, -n.x), north = std::max(0.0f, n.z);
             float sr = 0.30f + 1.1f * wrap + 0.55f * south + 0.18f * west + 0.45f * up, sg = 0.20f + 0.55f * wrap + 0.30f * south + 0.16f * west + 0.42f * up, sb = 0.24f + 0.25f * wrap + 0.22f * south + 0.42f * west + 0.20f * north + 0.50f * up;
-            w.sr = (w.sr + sr * 1.15f) * nz * ao2; w.sg = (w.sg + sg * 1.15f) * nz * ao2; w.sb = (w.sb + sb * 1.15f) * nz * ao2;
+            w.sr = (w.sr + sr * 1.1f) * nz * ao2; w.sg = (w.sg + sg * 1.1f) * nz * ao2; w.sb = (w.sb + sb * 1.1f) * nz * ao2; w.fogk *= 1.2f;
             break;
         }
     }
