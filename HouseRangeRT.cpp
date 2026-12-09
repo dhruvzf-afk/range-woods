@@ -1227,7 +1227,7 @@ static void buildRock(float x, float z, float s, float rnd) {
 static void post(float x, float z, float hw, float h, const Mat& m, int fl = F_SOLID | F_AO) { addBox(x - hw, 0, z - hw, x + hw, h, z + hw, m, fl); }
 
 // ---------- terrain base + flat pads, castles and farm buildings ----------
-struct Site { float x, z, r, h; int type; };
+struct Site { float x, z, r, h; int type; int o0 = 0, o1 = 0; };
 static std::vector<Site> sites;
 static float terrBase(float x, float z) {
     float dx = std::max(std::max(-14.0f - x, 0.0f), x - 46.0f), dz = std::max(std::max(-14.0f - z, 0.0f), z - 160.0f);
@@ -1454,7 +1454,7 @@ static void buildFarm(const Site& S, int idx) {
     g_cell = oldCell; g_baseY = 0;
 }
 static void buildWorldStructures() {
-    for (size_t i = 0; i < sites.size(); i++) { size_t before = objs.size(); if (sites[i].type >= 100) buildCastle(sites[i], sites[i].type - 100); else buildFarm(sites[i], (int)i); for (size_t o = before; o < objs.size(); o++) objs[o].maxD = 800; }
+    for (size_t i = 0; i < sites.size(); i++) { size_t before = objs.size(); if (sites[i].type >= 100) buildCastle(sites[i], sites[i].type - 100); else buildFarm(sites[i], (int)i); sites[i].o0 = (int)before; sites[i].o1 = (int)objs.size(); }
 }
 static void buildMap() {
     planWorld();
@@ -5593,6 +5593,12 @@ static void updateObjVis() {
     // trees fade into the mist, so the deeper in the woods you are, the shorter they are drawn
     float fk = forestness(camPos.x, camPos.z), treeK = lerpf(0.85f, 0.5f, fk);
     for (Obj& o : objs) { o.vis = o.rad > 0 && sphereVis(o.c, o.rad, o.maxD < 1e8f ? o.maxD * treeK : o.maxD); visObjs += o.vis; }
+    // castles and farm buildings only exist when you are close to them
+    for (const Site& S : sites) {
+        float d = sqrtf(sq(camPos.x - S.x) + sq(camPos.z - S.z)), lim = S.type >= 100 ? 150.0f : 90.0f;
+        if (d < lim) continue;
+        for (int i = S.o0; i < S.o1; i++) if (objs[i].vis) { objs[i].vis = false; visObjs--; }
+    }
 }
 // ---------- ground ----------
 static const V3 GTINT[4] = {{0.62f, 0.6f, 0.56f}, {1.2f, 1.1f, 0.9f}, {0.82f, 0.81f, 0.79f}, {0.72f, 0.66f, 0.58f}};
