@@ -1249,6 +1249,7 @@ static bool nearBoxes(float x, float z) {
 }
 static void planWorld() {
     sites.clear();
+    return;   // buildings and castles are switched off
     const float CX[4] = {70, -170, 310, 200}, CZ[4] = {340, 230, 190, -140};
     for (int i = 0; i < 4; i++) { Site s = {CX[i], CZ[i], 64, 0, 100 + i}; s.h = terrBase(s.x, s.z); sites.push_back(s); }
     int placed = 0;
@@ -4334,6 +4335,7 @@ FI void zEmit(CV a, CV b, CV c, int tile, float ua, float va, float ub, float vb
     emit(L2, a, b, c, 0, 0);
 }
 // rings around an axis; mod (optional) scales each ring vertex's radius; caps close the ends to a point
+static float zClipY = -1e9f;   // parts of a zombie below this world height are hidden behind a hill
 static void zLoft(const ZRing* R, int nr, int sides, const float* mod, bool capA, V3 tipA, bool capB, V3 tipB) {
     for (int r = 0; r < nr; r++) for (int s = 0; s < sides; s++) {
         float a = 2 * PI * s / sides, m = mod ? mod[r * sides + s] : 1.0f;
@@ -4354,6 +4356,7 @@ static void zLoft(const ZRing* R, int nr, int sides, const float* mod, bool capA
             V3 fn = cross(zP[r + 1][s] - zP[r][s], zP[r][s2] - zP[r][s]);
             if (dot(fn, zN[r][s] + zN[r + 1][s2]) < 0) fn = -fn;
             if (dot(fn, camPos - zP[r][s]) <= 0 && dot(fn, camPos - zP[r + 1][s2]) <= 0) continue;
+            if (zClipY > -1e8f && std::max(std::max(zP[r][s].y, zP[r + 1][s].y), std::max(zP[r][s2].y, zP[r + 1][s2].y)) < zClipY) continue;
             zEmit(zC[r][s], zC[r][s2], zC[r + 1][s2], tile, u0, v0, u1, v0, u1, v1);
             zEmit(zC[r][s], zC[r + 1][s2], zC[r + 1][s], tile, u0, v0, u1, v1, u0, v1);
         }
@@ -4366,6 +4369,7 @@ static void zLoft(const ZRing* R, int nr, int sides, const float* mod, bool capA
             int s2 = (s + 1) % sides;
             V3 fn = cross(zP[r][s2] - zP[r][s], tip - zP[r][s]); if (dot(fn, tn) < 0) fn = -fn;
             if (dot(fn, camPos - tip) <= 0) continue;
+            if (zClipY > -1e8f && tip.y < zClipY) continue;
             float u0 = (float)s / sides, u1 = (float)(s + 1) / sides;
             zEmit(zC[r][s], zC[r][s2], tc, R[r].tile, u0, R[r].v, u1, R[r].v, (u0 + u1) * 0.5f, e ? R[r].v - 0.03f : R[r].v + 0.03f);
         }
@@ -4410,6 +4414,15 @@ static void drawZombie(const Zombie& z) {
     if (dist > (z.sniper ? 260.0f : 190.0f)) return;
     if (dist > 30 && terrainBlocks(camPos, z.headPos) && terrainBlocks(camPos, z.chestPos)) return;
     bool lod = dist > 14, far_ = dist > 28, vfar = dist > 70;
+    {   // hills hide the legs of zombies behind them: find the sight line that just grazes the ridge and cut the body below it
+        zClipY = -1e9f; float hx = z.p.x - camPos.x, hz = z.p.z - camPos.z, hd = sqrtf(hx * hx + hz * hz);
+        if (hd > 5) {
+            float smax = -1e9f;
+            for (float t = 2; t < hd - 0.8f; t += std::max(1.0f, hd * 0.03f)) { float k = t / hd; float sl = (terrainH(camPos.x + hx * k, camPos.z + hz * k) - camPos.y) / t; if (sl > smax) smax = sl; }
+            float gy = camPos.y + smax * hd - 0.06f;
+            if (gy > z.p.y + 0.02f) zClipY = gy;
+        }
+    }
     // light set for this body: moon + nearest lamps, sampled at the chest
     float mvis = clampf((groundAmb(c0.x, c0.z) - AMBIENT * 0.7f) / (MOON * MOONDIR.y * 0.85f), 0, 1);
     zl.amb = AMBC * (AMBIENT * 2.8f); zl.n = 0; zl.fogd = fogDensAt(c0);
