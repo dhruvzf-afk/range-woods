@@ -5794,6 +5794,7 @@ static void drawGround() {
 }
 // ---------- tall grass: crossed blade cards scattered round you (they go in the sorted ground list, so hills hide them properly) ----------
 static void drawTufts() {
+    const V3 sunH = norm(v3(MOONDIR.x, 0, MOONDIR.z));
     struct Tier { float R, cell, scale; int skip; };
     static const Tier T[2] = {{24.0f, 1.15f, 1.0f, 0}, {70.0f, 3.2f, 2.6f, 22}};
     for (int tr = 0; tr < 2; tr++) {
@@ -5817,13 +5818,25 @@ static void drawTufts() {
             V3 tint = v3(1.0f + 0.35f * dry, 1.0f + 0.08f * dry, 1.0f - 0.3f * dry) * (0.85f + 0.3f * hash2(gi, gj, 905 + tr));
             float f = fogAt(d, FOG_RANGE * 0.7f + camFog * 0.2f);
             float a0 = hash2(gi, gj, 906 + tr) * PI;
-            for (int q = 0; q < 2; q++) {
-                float a = a0 + q * 1.5708f; V3 ax = v3(cosf(a), 0, sinf(a)) * hw;
-                V3 pa = v3(x, y - 0.03f, z) - ax, pb = v3(x, y - 0.03f, z) + ax, pc = pb + v3(0, hh, 0), pd = pa + v3(0, hh, 0);
-                V3 lt_ = mulv(lc, tint); V3 cb = lt_ * 0.42f, ct = lt_;
+            // golden-hour look: lush/golden variation, sun glowing through the blades when you face the sun, base shadow, wind sway
+            float hv = hash2(gi, gj, 907 + tr);
+            tint = mulv(tint, v3(1.0f + 0.10f * (hv - 0.5f), 1.0f + 0.14f * (0.5f - hv), 1.0f - 0.10f * hv));
+            float sunA = std::max(0.0f, camF.x * sunH.x + camF.z * sunH.z); sunA = sunA * sunA * sunA;
+            float toSun = std::max(0.0f, (dx * sunH.x + dz * sunH.z) / std::max(d, 0.5f)); toSun = 0.35f + 0.65f * toSun;   // blades between you and the sun glow
+            float glow = (0.22f + 0.95f * sunA * toSun) * (0.7f + 0.6f * hash2(gi, gj, 908 + tr));
+            float sw = (sinf(tNow * 1.7f + x * 0.31f + z * 0.23f) * 0.07f + sinf(tNow * 3.3f + x * 0.9f - z * 0.6f) * 0.025f) * s;
+            int nq = (tr == 0 && d < 13.0f) ? 3 : 2;
+            for (int q = 0; q < nq; q++) {
+                float a = a0 + q * (nq == 3 ? 1.0472f : 1.5708f); V3 ax = v3(cosf(a), 0, sinf(a)) * hw;
+                V3 sv_ = v3(sw, 0, sw * 0.6f);
+                V3 pa = v3(x, y - 0.03f, z) - ax, pb = v3(x, y - 0.03f, z) + ax, pc = pb + v3(0, hh, 0) + sv_, pd = pa + v3(0, hh, 0) + sv_;
+                V3 lt_ = mulv(lc, tint); V3 cb = lt_ * 0.30f, ct = lt_ * 1.12f + v3(1.0f, 0.55f, 0.18f) * (glow * 0.34f * amb * 1.6f);
+                V3 cm = lerp3(cb, ct, 0.55f) ;
                 auto vtx = [&](V3 p, V3 c, float u, float v) { V3 vp = toView(p); return mkcv(vp, atU(T_FOREST, u), atV(T_FOREST, v), c.x * f + FOGC.x * (1 - f), c.y * f + FOGC.y * (1 - f), c.z * f + FOGC.z * (1 - f), fade); };
-                CV c0 = vtx(pa, cb, 0, 1), c1 = vtx(pb, cb, 1, 1), c2 = vtx(pc, ct, 1, 0), c3 = vtx(pd, ct, 0, 0);
-                emit(L0, c0, c1, c2, 0, -1.2f); emit(L0, c0, c2, c3, 0, -1.2f);
+                V3 pm0 = (pa + pd) * 0.5f + v3(sv_.x * 0.3f, 0, sv_.z * 0.3f), pm1 = (pb + pc) * 0.5f + v3(sv_.x * 0.3f, 0, sv_.z * 0.3f);
+                CV c0 = vtx(pa, cb, 0, 1), c1 = vtx(pb, cb, 1, 1), m0 = vtx(pm0, cm, 0, 0.5f), m1 = vtx(pm1, cm, 1, 0.5f), c2 = vtx(pc, ct, 1, 0), c3 = vtx(pd, ct, 0, 0);
+                emit(L0, c0, c1, m1, 0, -1.2f); emit(L0, c0, m1, m0, 0, -1.2f);
+                emit(L0, m0, m1, c2, 0, -1.2f); emit(L0, m0, c2, c3, 0, -1.2f);
             }
         }
     }
@@ -5867,6 +5880,18 @@ static void drawSky() {
     spriteTo(LS, sv, 120, T_GLOW, v3(1.0f, 0.62f, 0.28f) * 0.8f, 1, 1);
     spriteTo(LS, sv, 40, T_GLOW, v3(1.0f, 0.85f, 0.55f), 1, 1);
     spriteTo(LS, sv, 15, T_GLOW, v3(1.0f, 0.97f, 0.88f), 1, 1);
+    // volumetric sun shafts: soft additive streaks fanning out from the sun, drifting slowly, plus a low horizon haze
+    if (sv.z > 1) {
+        for (int i = 0; i < 16; i++) {
+            float ang = (i + hash2(i, 3, 811) * 0.8f) * (2 * PI / 16), len = 260 + 420 * hash2(i, 4, 812), wd = 5 + 16 * hash2(i, 5, 813);
+            float pl = 0.55f + 0.45f * sinf(tNow * 0.35f + i * 1.7f), al = (0.10f + 0.12f * hash2(i, 6, 814)) * pl;
+            V3 dd = v3(cosf(ang), sinf(ang), 0), pp = v3(-sinf(ang), cosf(ang), 0), cen = sv + dd * (len * 0.5f); V3 col = lerp3(v3(1.0f, 0.62f, 0.28f), v3(1.0f, 0.8f, 0.5f), hash2(i, 7, 815)) * al;
+            CV q[4] = {mkcv(cen - dd * (len * 0.5f) - pp * wd, atU(T_GLOW, 0), atV(T_GLOW, 1), col.x, col.y, col.z, 1), mkcv(cen + dd * (len * 0.5f) - pp * (wd * 2.5f), atU(T_GLOW, 1), atV(T_GLOW, 1), col.x, col.y, col.z, 1),
+                       mkcv(cen + dd * (len * 0.5f) + pp * (wd * 2.5f), atU(T_GLOW, 1), atV(T_GLOW, 0), col.x, col.y, col.z, 1), mkcv(cen - dd * (len * 0.5f) + pp * wd, atU(T_GLOW, 0), atV(T_GLOW, 0), col.x, col.y, col.z, 1)};
+            emit(LS, q[0], q[1], q[2], 1, 0); emit(LS, q[0], q[2], q[3], 1, 0);
+        }
+        spriteTo2(LS, sv + v3(0, -50, 0), 900, 70, T_GLOW, v3(1.0f, 0.5f, 0.2f) * 0.35f, 1, 1);
+    }
     // long streaky clouds catching the light from below
     for (int i = 0; i < 22; i++) {
         float az = hash2(i, 5, 801) * 2 * PI, el = 0.07f + 0.5f * hash2(i, 6, 802) * hash2(i, 6, 802) + 0.03f * i / 22.0f;
