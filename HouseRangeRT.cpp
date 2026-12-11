@@ -3923,6 +3923,10 @@ static bool runOn = false, sprinting = false; static float stamina = 1, staminaC
 static float camPitchKick = 0, camPitchV = 0, shake = 0;
 static float hp = 100, hurtFlash = 0, regenT = 0; static bool dead = false; static float deadT = 0;
 static int kills = 0;
+// ---- delivery mission (carry supplies across the map, peacefully) ----
+static int mStage = 0, mTrips = 0; static bool mFlip = false; static float mCargo = 1, mTime = 0; static V3 mEnd[2], mCrate; static bool mLost = false;
+static V3 mRelayP[3]; static bool mRelayDone[3];
+static bool missionUse(); static void drawMission(); static void updateMission(float dt); static void drawMissionHUD(float u); static bool missionNearSrc();
 static size_t basePickups = 0;
 
 static void play3D(int id, V3 p, float vol) {
@@ -4215,6 +4219,7 @@ static void damageZombie(Zombie& z, float dmg, bool head, V3 dir, V3 hitP) {
 static void damagePlayer(float d, V3 from) {
     if (dead) return;
     hp -= d; hurtFlash = 1; shake = 0.5f; regenT = 4.5f;
+    if (mStage == 1) mCargo = std::max(0.0f, mCargo - d * 0.004f);
     V3 dir = norm(v3(from.x - player.x, 0, from.z - player.z));
     lookYawKick += dot(dir, camR) * 0.06f; camPitchV -= 2.5f;
     play(S_HURT, 0.9f);
@@ -4308,7 +4313,8 @@ static void updateZombies(float dt) {
     }
     if (hordeActive()) {
         herdT -= dt;
-        if (herdT <= 0 && alive < 12) { spawnHerd(85, 130); herdT = hordeOn ? 14.0f + frand() * 8.0f : 28.0f + frand() * 16.0f; }
+        bool peace = mStage == 1 && !hordeOn;   // while hauling supplies the field stays quiet: rare, far-off herds
+        if (herdT <= 0 && alive < (peace ? 8 : 12)) { if (peace) spawnHerd(115, 150); else spawnHerd(85, 130); herdT = (hordeOn ? 14.0f + frand() * 8.0f : 28.0f + frand() * 16.0f) * (peace ? 2.4f : 1.0f); }
         if (hordeOn) {   // the HORDE button also trickles single ones in close
             hordeT -= dt;
             if (hordeT <= 0 && alive < MAX_ZOMBIES + 18) { if (spawnZombie()) hordeT = 2.0f + frand() * 3.0f; else hordeT = 1; }
@@ -5527,6 +5533,7 @@ static int useTarget(int& kind) {
 }
 static void doUse() {
     if (dead) return;
+    if (missionUse()) return;
     int kind; int i = useTarget(kind);
     if (kind == 1) {
         Pickup& p = pickups[i];
@@ -5825,6 +5832,14 @@ static void drawTufts() {
             float toSun = std::max(0.0f, (dx * sunH.x + dz * sunH.z) / std::max(d, 0.5f)); toSun = 0.35f + 0.65f * toSun;   // blades between you and the sun glow
             float glow = (0.22f + 0.95f * sunA * toSun) * (0.7f + 0.6f * hash2(gi, gj, 908 + tr));
             float sw = (sinf(tNow * 1.7f + x * 0.31f + z * 0.23f) * 0.07f + sinf(tNow * 3.3f + x * 0.9f - z * 0.6f) * 0.025f) * s;
+            if (tr == 0 && hv > 0.93f && d < 18.0f) {   // wildflowers
+                float fh = hash2(gi, gj, 909); V3 fc = fh < 0.3f ? v3(1.0f, 0.93f, 0.8f) : fh < 0.6f ? v3(1.0f, 0.78f, 0.2f) : fh < 0.85f ? v3(1.0f, 0.5f, 0.66f) : v3(0.7f, 0.55f, 1.0f);
+                V3 fp = v3(x + sw * 0.9f, y + hh * 0.82f, z + sw * 0.5f); V3 vc = toView(fp); float fsz = 0.065f * s;
+                if (vc.z > 0.3f) { V3 cc = fc * (0.55f + amb * 0.9f + glow * 0.25f); CV q[4]; V3 axx = v3(fsz, 0, 0), ayy = v3(0, fsz, 0);
+                    float ff = f; auto mc = [&](V3 p, float u_, float v_) { return mkcv(p, atU(T_GLOW, u_), atV(T_GLOW, v_), cc.x * ff + FOGC.x * (1 - ff), cc.y * ff + FOGC.y * (1 - ff), cc.z * ff + FOGC.z * (1 - ff), fade); };
+                    q[0] = mc(vc - axx - ayy, 0, 1); q[1] = mc(vc + axx - ayy, 1, 1); q[2] = mc(vc + axx + ayy, 1, 0); q[3] = mc(vc - axx + ayy, 0, 0);
+                    emit(L0, q[0], q[1], q[2], 0, -1.2f); emit(L0, q[0], q[2], q[3], 0, -1.2f); }
+            }
             int nq = (tr == 0 && d < 13.0f) ? 3 : 2;
             for (int q = 0; q < nq; q++) {
                 float a = a0 + q * (nq == 3 ? 1.0472f : 1.5708f); V3 ax = v3(cosf(a), 0, sinf(a)) * hw;
@@ -6039,6 +6054,7 @@ static void drawWorld() {
         if (a < 0.005f) continue;
         emitSprite(m.p, m.s, T_SMOKE, lc * 1.6f + FOGC * 3.0f, a, 0, 0.5f, m.ph * 0.05f + i);
     }
+    drawMission();
     { DT0 sortScale = 90.0f; sortOff = 5.0f; sortFlush(L0); sortScale = 150.0f; flushList(L1);
     sortFlush(L2); DT1(5) }
 }
@@ -6149,6 +6165,114 @@ static void buildSounds2() {
       normalise(s, 0.5f); snd[S_OWL] = s; }
 }
 
+
+// ===================================================================
+//  16b. SUPPLY RUN - carry the crate from one end of the map to the other (no rush, no shooting needed)
+// ===================================================================
+static float d2D(V3 a, V3 b) { return sqrtf(sq(a.x - b.x) + sq(a.z - b.z)); }
+static V3 mDst() { return mEnd[mFlip ? 0 : 1]; }
+static bool missionNearSrc() { return mStage == 0 && !dead && d2D(player, mCrate) < 4.0f; }
+static bool missionUse() {
+    if (!missionNearSrc()) return false;
+    mStage = 1; mTime = 0; mCargo = mLost ? 0.6f : 1.0f; mLost = false;
+    V3 a = mCrate, b = mDst(); V3 dl = v3(b.x - a.x, 0, b.z - a.z); float L = len(dl); V3 pr = v3(-dl.z, 0, dl.x) * (1.0f / std::max(L, 1.0f));
+    for (int i = 0; i < 3; i++) { float t = 0.25f * (i + 1); float off = (hash2(i, mTrips, 951) - 0.5f) * 60.0f; V3 p = a + dl * t + pr * off; p.x = clampf(p.x, MX0 + 20, MX1 - 20); p.z = clampf(p.z, MZ0 + 20, MZ1 - 20); p.y = terrainH(p.x, p.z); mRelayP[i] = p; mRelayDone[i] = false; }
+    showMsg("SUPPLIES LOADED. WALK IT TO THE OUTPOST. NO NEED TO FIGHT."); play(S_SWAP, 0.9f); play(S_CHARGE, 0.5f);
+    return true;
+}
+static void updateMission(float dt) {
+    if (dead || settingsOpen) return;
+    if (mStage != 1) return;
+    mTime += dt;
+    if (sprinting) mCargo -= 0.004f * dt;   // running with a heavy load shakes the cargo
+    for (int r = 0; r < 3; r++) if (!mRelayDone[r] && d2D(player, mRelayP[r]) < 6.0f) {
+        mRelayDone[r] = true; mCargo = std::min(1.0f, mCargo + 0.4f); hp = std::min(100.0f, hp + 35.0f); showMsg("RELAY POST. CARGO RECHECKED, YOU CAN BREATHE."); play(S_SWAP, 0.6f);
+    }
+    if (mCargo <= 0) { mCargo = 0; mStage = 0; mLost = true; mCrate = player; mCrate.y = terrainH(mCrate.x, mCrate.z); showMsg("CARGO DESTROYED. SALVAGE WHAT IS LEFT."); return; }
+    V3 d = mDst();
+    if (d2D(player, d) < 5.0f) {
+        int pct = (int)(mCargo * 100 + 0.5f), mm = (int)mTime / 60, ss = (int)mTime % 60; char b[64];
+        snprintf(b, sizeof b, "DELIVERED  CARGO %d%%  TIME %d:%02d", pct, mm, ss); showMsg(b);
+        mTrips++; mStage = 0; mFlip = !mFlip; mCrate = d; mCrate.y = terrainH(d.x, d.z); hp = 100; play(S_CHARGE, 0.8f);
+        for (int w = 0; w < W_COUNT; w++) if (ws[w].owned) ws[w].reserve = std::min(WD[w].maxRes, ws[w].reserve + WD[w].magSize);
+    }
+}
+static void beaconAt(V3 p, V3 col, float k) {
+    float d = len(p - camPos); if (d < 1.5f) return;
+    for (int i = 0; i < 26; i++) {
+        float y = p.y + 0.7f * powf((float)i, 1.45f); float sz = 0.6f + i * 0.1f + d * 0.0045f;
+        emitSprite(v3(p.x, y, p.z), sz, T_GLOW, col * (0.42f * k * (1.0f - i / 28.0f)), 1, 1, 0.0f);
+    }
+}
+static void groundRing(V3 p, float r, V3 col) {
+    for (int i = 0; i < 18; i++) { float a = i * (2 * PI / 18) + tNow * 0.2f; float x = p.x + cosf(a) * r, z = p.z + sinf(a) * r;
+        emitSprite(v3(x, terrainH(x, z) + 0.25f, z), 0.5f, T_GLOW, col * (0.5f + 0.2f * sinf(tNow * 2 + i)), 1, 1, 0.0f); }
+}
+static void drawMission() {
+    // dust motes floating in the low sun (cheap volumetric feel)
+    {
+        const V3 sunH = norm(v3(MOONDIR.x, 0, MOONDIR.z)); float sa = std::max(0.0f, camF.x * sunH.x + camF.z * sunH.z);
+        for (int i = 0; i < 44; i++) {
+            float h1 = hash2(i, 1, 971), h2 = hash2(i, 2, 972), h3 = hash2(i, 3, 973), h4 = hash2(i, 4, 974);
+            auto wr = [](float v) { return v - 14.0f * floorf(v / 14.0f + 0.5f); };
+            float rx = wr(h1 * 14 + tNow * 0.35f - camPos.x), rz = wr(h3 * 14 + tNow * 0.12f - camPos.z); float ry = 0.1f + h2 * 4.0f + 0.15f * sinf(tNow * 0.7f + i);
+            V3 p = camPos + v3(rx, ry - 1.5f, rz); float tw = 0.5f + 0.5f * sinf(tNow * (0.8f + h4) + i * 7.0f);
+            float al = (0.12f + 0.55f * sa * sa) * tw; if (al < 0.03f) continue;
+            emitSprite(p, 0.018f + 0.022f * h4, T_GLOW, v3(1.0f, 0.78f, 0.45f), al, 1, -0.02f);
+        }
+    }
+    if (mStage == 0) {
+        V3 c = mCrate; float d = d2D(camPos, c);
+        beaconAt(c, v3(1.0f, 0.62f, 0.22f), 1.0f);
+        if (d < 160) {
+            groundRing(c, 2.6f, v3(1.0f, 0.65f, 0.25f));
+            float y = terrainH(c.x, c.z);
+            V3 ax = v3(cosf(0.4f), 0, sinf(0.4f)), az = v3(-sinf(0.4f), 0, cosf(0.4f));
+            emitOBoxDyn(v3(c.x, y + 0.6f, c.z), ax, v3(0, 1, 0), az, 0.8f, 0.6f, 0.55f, T_WOOD, T_WOOD, v3(0.9f, 0.85f, 0.7f), -0.02f);
+            emitOBoxDyn(v3(c.x + ax.x * 1.6f, y + 0.45f, c.z + ax.z * 1.6f), ax, v3(0, 1, 0), az, 0.55f, 0.45f, 0.55f, T_SHEET, T_SHEET, v3(0.55f, 0.65f, 0.45f), -0.02f);
+            emitOBoxDyn(v3(c.x + 0.05f, y + 1.48f, c.z), ax, v3(0, 1, 0), az, 0.5f, 0.28f, 0.4f, T_SHEET, T_SHEET, v3(0.6f, 0.6f, 0.5f), -0.03f);
+        }
+    } else {
+        V3 e = mDst(); float d = d2D(camPos, e);
+        beaconAt(e, v3(1.0f, 0.9f, 0.5f), 1.2f);
+        if (d < 180) {
+            groundRing(e, 5.0f, v3(1.0f, 0.85f, 0.4f));
+            float y = std::max(std::max(terrainH(e.x, e.z), terrainH(e.x + 2, e.z + 2)), std::max(terrainH(e.x - 2, e.z - 2), std::max(terrainH(e.x + 2, e.z - 2), terrainH(e.x - 2, e.z + 2))));
+            V3 ax = v3(1, 0, 0), az = v3(0, 0, 1);
+            emitOBoxDyn(v3(e.x, y + 0.08f, e.z), ax, v3(0, 1, 0), az, 2.4f, 0.1f, 2.4f, T_CONCRETE, T_CONCRETE, v3(0.8f, 0.78f, 0.74f), -0.02f);
+            for (int k = 0; k < 4; k++) { float px = (k & 1 ? 2.1f : -2.1f), pz = (k & 2 ? 2.1f : -2.1f);
+                emitOBoxDyn(v3(e.x + px, y + 1.2f, e.z + pz), ax, v3(0, 1, 0), az, 0.13f, 1.2f, 0.13f, T_SHEET, T_SHEET, v3(0.5f, 0.52f, 0.5f), -0.02f);
+                emitSprite(v3(e.x + px, y + 2.5f, e.z + pz), 0.35f, T_GLOW, v3(1.0f, 0.75f, 0.35f), 0.8f + 0.2f * sinf(tNow * 3 + k), 1, -0.03f); }
+            emitOBoxDyn(v3(e.x, y + 0.55f, e.z), ax, v3(0, 1, 0), az, 0.8f, 0.45f, 0.8f, T_SHEET, T_SHEET, v3(0.5f, 0.6f, 0.45f), -0.03f);
+        }
+        for (int r = 0; r < 3; r++) if (!mRelayDone[r]) {
+            V3 p = mRelayP[r]; beaconAt(p, v3(0.35f, 0.9f, 1.0f), 0.8f);
+            if (d2D(camPos, p) < 120) { groundRing(p, 3.2f, v3(0.4f, 0.9f, 1.0f)); emitOBoxDyn(v3(p.x, p.y + 0.9f, p.z), v3(1, 0, 0), v3(0, 1, 0), v3(0, 0, 1), 0.15f, 0.9f, 0.15f, T_SHEET, T_SHEET, v3(0.45f, 0.55f, 0.6f), -0.02f);
+                emitSprite(v3(p.x, p.y + 1.95f, p.z), 0.3f, T_GLOW, v3(0.4f, 0.9f, 1.0f), 1, 1, -0.03f); }
+        }
+    }
+}
+static void drawMissionHUD(float u) {
+    V3 tgt = mStage == 0 ? mCrate : mDst(); float dist = d2D(player, tgt); char b[96];
+    if (mStage == 0) snprintf(b, sizeof b, "%s  %d M", mLost ? "SALVAGE THE CARGO" : "COLLECT SUPPLIES AT THE DEPOT", (int)dist);
+    else snprintf(b, sizeof b, "DELIVER TO THE %s  %d M", mFlip ? "HOME DEPOT" : "FAR OUTPOST", (int)dist);
+    drawText(b, W * 0.5f, 60 * u, 2.6f * u, 255, 215, 140, 230, 1);
+    if (mStage == 1) {
+        float bw = 300 * u, bx = W * 0.5f - bw * 0.5f, by = 84 * u;
+        fillRect(bx, by, bw, 8 * u, 0, 0, 0, 140);
+        fillRect(bx, by, bw * mCargo, 8 * u, (Uint8)(mCargo < 0.35f ? 230 : 220), (Uint8)(mCargo < 0.35f ? 80 : 190), (Uint8)(mCargo < 0.35f ? 50 : 110), 220);
+        char c[32]; snprintf(c, sizeof c, "CARGO %d%%", (int)(mCargo * 100 + 0.5f)); drawText(c, W * 0.5f, 108 * u, 2.0f * u, 230, 220, 190, 200, 1);
+    }
+    if (mTrips > 0) { char c[32]; snprintf(c, sizeof c, "DELIVERIES %d", mTrips); drawText(c, W * 0.5f, 130 * u, 2.0f * u, 200, 200, 190, 170, 1); }
+    // waypoint marker
+    V3 v = toView(tgt + v3(0, 4, 0)); float sx, sy; bool edge = false;
+    if (v.z > 0.3f) { sx = W * 0.5f + v.x * FOC / v.z; sy = H * 0.5f - v.y * FOC / v.z; } else { sx = W * 0.5f - v.x * 1000; sy = H * 0.5f; edge = true; }
+    float mxg = 70 * u, myg = 150 * u; if (sx < mxg || sx > W - mxg || sy < myg || sy > H - myg) edge = true;
+    sx = clampf(sx, mxg, W - mxg); sy = clampf(sy, myg, H - myg);
+    float rr = (edge ? 12 : 16) * u; ringCircle(sx, sy, rr, 2.5f * u, 255, 215, 140, 230); fillCircle(sx, sy, rr * 0.3f, 255, 225, 160, 230);
+    char c[16]; snprintf(c, sizeof c, "%dM", (int)dist); drawText(c, sx, sy + rr + 14 * u, 2.0f * u, 255, 225, 170, 220, 1);
+}
+
 // ===================================================================
 //  17. GAME START / RESET
 // ===================================================================
@@ -6162,8 +6286,9 @@ static void resetGame() {
     while (pickups.size() > basePickups) pickups.pop_back();
     for (Pickup& p : pickups) { p.taken = false; p.p = p.home; p.v = v3(0, 0, 0); p.yaw = p.homeYaw; p.yawv = 0; if (p.type < 10) p.amount = AMMO_BOX[p.type]; }
     navPX = navPZ = -1;
+    mEnd[0] = v3(60, 0, -30); mEnd[1] = v3(400, 0, 395); mStage = 0; mFlip = false; mCargo = 1; mTime = 0; mTrips = 0; mLost = false; mCrate = mEnd[0]; mCrate.y = terrainH(mCrate.x, mCrate.z);
     spawnHerd(100, 130);
-    showMsg("GUNS ON THE TABLE BEHIND YOU. THE FIELD IS NOT SAFE AT SUNSET.");
+    showMsg("SUPPLY RUN: TAKE THE CRATE AT THE DEPOT TO THE FAR OUTPOST.");
 }
 
 // ===================================================================
@@ -6346,7 +6471,7 @@ int main(int argc, char* argv[]) {
         sprinting = runOn && mz > 0.3f && mag > 0.3f && gun.ads.x < 0.3f && gun.act != 1 && !gun.reloadState && stamina > 0;
         if (sprinting) { stamina = 1.0f; staminaCD = 0.0f; }   // unlimited sprint
         else { staminaCD = std::max(0.0f, staminaCD - dt); if (staminaCD <= 0) stamina = std::min(1.0f, stamina + dt / 5.0f); }
-        float speed = (gun.inspecting ? 0.6f : 1.0f) * (sprinting ? SPRINT_SPEED : (sprint ? RUN_SPEED : WALK_SPEED)) * lerpf(1.0f, 0.55f, gun.ads.x) * (WD[curW].pellets > 1 || isBolt(curW) ? 0.92f : 1.0f);
+        float speed = (gun.inspecting ? 0.6f : 1.0f) * (sprinting ? SPRINT_SPEED : (sprint ? RUN_SPEED : WALK_SPEED)) * (mStage == 1 ? 0.9f : 1.0f) * lerpf(1.0f, 0.55f, gun.ads.x) * (WD[curW].pellets > 1 || isBolt(curW) ? 0.92f : 1.0f);
         V3 fw = v3(sinf(yaw), 0, cosf(yaw)), rt = v3(cosf(yaw), 0, -sinf(yaw));
         V3 wantV = v3(0, 0, 0);
         if (mag > 0.08f) { float l = std::max(1.0f, sqrtf(mx * mx + mz * mz)); wantV = (fw * (mz / l) + rt * (mx / l)) * (speed * std::min(1.0f, mag * 1.15f)); }
@@ -6387,6 +6512,7 @@ int main(int argc, char* argv[]) {
         updateDoors(dt);
         updateGun(dt, lookDX, lookDY);
         updateZombies(dt);
+        updateMission(dt);
         updateRange(dt);
         updateFarSounds(dt);
         updatePhysics(dt);
@@ -6409,7 +6535,8 @@ int main(int argc, char* argv[]) {
         }
         {
             int kind; int i = useTarget(kind); prompt[0] = 0;
-            if (kind == 1) { const Pickup& p = pickups[i]; snprintf(prompt, sizeof prompt, p.type >= 10 ? "TAKE %s" : "%s AMMO", p.type >= 10 ? WD[p.type - 10].name : WD[p.type].ammo); }
+            if (missionNearSrc()) snprintf(prompt, sizeof prompt, "PICK UP SUPPLIES");
+            else            if (kind == 1) { const Pickup& p = pickups[i]; snprintf(prompt, sizeof prompt, p.type >= 10 ? "TAKE %s" : "%s AMMO", p.type >= 10 ? WD[p.type - 10].name : WD[p.type].ammo); }
             else if (kind == 3) { const char* mm[3] = {"OFF", "SLOW", "FAST"};
                 switch (inters[i].act) { case ACT_AMMO: snprintf(prompt, sizeof prompt, "AMMO CRATE - REFILL ALL"); break; case ACT_RESET: snprintf(prompt, sizeof prompt, "RESET TARGETS"); break;
                     case ACT_MOVER: snprintf(prompt, sizeof prompt, "MOVING TARGET: %s", mm[moverMode]); break; case ACT_HORDE: snprintf(prompt, sizeof prompt, "HORDE: %s", hordeOn ? "ON" : "OFF"); break; } }
@@ -6569,6 +6696,7 @@ int main(int argc, char* argv[]) {
             else snprintf(b, sizeof b, "RANGE IS HOT   KILLS %d", kills);
             drawText(b, W * 0.5f, 24 * u, 2.8f * u, 225, 215, 200, 200, 1);
         }
+        if (!dead && !settingsOpen) drawMissionHUD(u);
         if (hitT > 0 && !dead) drawText(hitTxt, W * 0.5f, H * 0.56f, 3.2f * u, 255, 225, 160, (Uint8)(255 * std::min(1.0f, hitT * 1.5f)), 1);
         if (gun.ads.x > 0.6f && !dead && !gun.inspecting) {   // rangefinder while aiming
             Hit rh = castRay(camPos, camF, 160, false); char b[32];
