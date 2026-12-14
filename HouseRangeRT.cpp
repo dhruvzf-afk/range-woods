@@ -3653,6 +3653,7 @@ struct Gun {
     int act; float actT; int actStage; bool flagA, flagB, flagC, emptyReload, stopReload; float stageT;   // long-gun actions
     float pump, bolt, boltRot, charge, shellK; bool magVis; V3 magOff; float magRot; bool spentInChamber;
     Spring slide, sprint; bool slideLocked; float slideHold;   // pistol slide, running pose
+    float fumbleT; bool willFumble, fumbled;   // shaky-handed reloads
 } gun;
 
 struct GunPose { V3 pos; float yaw, pitch, roll; V3 pivot; float swing; };
@@ -3923,6 +3924,9 @@ static bool runOn = false, sprinting = false; static float stamina = 1, staminaC
 static float camPitchKick = 0, camPitchV = 0, shake = 0;
 static float hp = 100, hurtFlash = 0, regenT = 0; static bool dead = false; static float deadT = 0;
 static int kills = 0;
+// ---- stress: kills, close zombies, hits and gunfire raise it; shaky hands fumble reloads ----
+static float stress = 0, heartPh = 0, stressVig = 0;
+static float fumbleChance() { return clampf((stress - 0.35f) * 1.3f, 0.0f, 0.85f); }
 // ---- delivery mission (carry supplies across the map, peacefully) ----
 static int mStage = 0, mTrips = 0; static bool mFlip = false; static float mCargo = 1, mTime = 0; static V3 mEnd[2], mCrate; static bool mLost = false;
 static V3 mRelayP[3]; static bool mRelayDone[3];
@@ -3992,10 +3996,11 @@ struct Zombie {
     V3 shirt, pants, skin;
     V3 headPos, chestPos;
     float twT, twY, twR, twP, twYT, twRT, twPT, gaunt, reach;
+    bool soldier; int sq; float crouch, aim, hurtT, coverT, burst, shotCD, rlT, sT, strafeDir; int mag; V3 goal, rO, rF;
     XF J[ZJ_COUNT];
 };
 static std::vector<Zombie> zombies;
-static float hordeT = 3, herdT = 5;
+static float hordeT = 3, herdT = 5, squadT = 45; static int squadId = 0;
 
 // navigation: flow field over the whole map (50 cm cells), refreshed when you move
 static const int GW = 1400, GH = 1400; static const float GC = 0.5f;
@@ -4113,6 +4118,30 @@ static void spawnHerd(float minD, float maxD) {
         return;
     }
 }
+static Zombie makeSoldier(V3 p, int sq) {
+    Zombie z = makeZombie(p); z.soldier = true; z.sq = sq; z.helmet = true; z.runner = false; z.speed = 0; z.seen = true; z.maxHp = z.hp = 100; z.gaunt = 1.22f;
+    const V3 cam[4] = {{0.15f, 0.21f, 0.10f}, {0.2f, 0.21f, 0.12f}, {0.13f, 0.18f, 0.11f}, {0.21f, 0.22f, 0.14f}};
+    z.shirt = cam[(int)(frand() * 4) % 4]; z.pants = z.shirt * 0.92f;
+    z.skin = lerp3(v3(0.74f, 0.55f, 0.44f), v3(0.5f, 0.35f, 0.27f), frand());
+    z.mag = 30; z.strafeDir = frand() < 0.5f ? 1.0f : -1.0f; z.sT = 1 + frand() * 2; z.cool = 1.0f + frand() * 2.0f; z.aimDir = v3(sinf(z.yaw), 0, cosf(z.yaw));
+    return z;
+}
+// a fire team: three or four soldiers in a loose wedge
+static void spawnSquad(float minD, float maxD) {
+    for (int tries = 0; tries < 80; tries++) {
+        float a = frand() * 2 * PI, d = minD + frand() * (maxD - minD);
+        V3 c = v3(player.x + sinf(a) * d, 0, player.z + cosf(a) * d);
+        if (c.x < MX0 + 14 || c.x > MX1 - 14 || c.z < MZ0 + 14 || c.z > MZ1 - 14 || !inForest(c) || !farFromRange(c)) continue;
+        float heading = atan2f(player.x - c.x, player.z - c.z); V3 fw = v3(sinf(heading), 0, cosf(heading)), rt = v3(fw.z, 0, -fw.x);
+        int n = 3 + (int)(frand() * 2); int id = ++squadId;
+        for (int i = 0; i < n; i++) {
+            float o = (i - (n - 1) * 0.5f); V3 q = c + rt * (o * 3.2f) - fw * (fabsf(o) * 2.2f);
+            if (!farFromRange(q) || navBlock[navCZ(q.z) * GW + navCX(q.x)]) continue;
+            Zombie z = makeSoldier(q, id * 4 + i); z.yaw = heading; zombies.push_back(z);
+        }
+        return;
+    }
+}
 static void spawnSnipers(int count) {
     std::vector<V3> sites;
     for (int tries = 0; tries < 900 && (int)sites.size() < count; tries++) {
@@ -4132,8 +4161,54 @@ static void spawnSnipers(int count) {
 }
 
 
+static M3 fromCols(V3 x, V3 y, V3 zz) { M3 m; m.m[0][0] = x.x; m.m[1][0] = x.y; m.m[2][0] = x.z; m.m[0][1] = y.x; m.m[1][1] = y.y; m.m[2][1] = y.z; m.m[0][2] = zz.x; m.m[1][2] = zz.y; m.m[2][2] = zz.z; return m; }
+static void arm2(V3 S, V3 T, V3 pole, float L1, float L2, V3& E, V3& Tout) {
+    V3 d = T - S; float D = len(d), mx = L1 + L2 - 0.005f; if (D > mx) { T = S + d * (mx / D); d = T - S; D = mx; } if (D < 0.12f) D = 0.12f;
+    V3 u = norm(d); float a = (L1 * L1 - L2 * L2 + D * D) / (2 * D), h = sqrtf(std::max(0.0f, L1 * L1 - a * a));
+    V3 pp = pole - u * dot(pole, u); pp = len(pp) < 1e-4f ? v3(0, -1, 0) : norm(pp); E = S + u * a + pp * h; Tout = T;
+}
+// a trained rifleman: upright stride, rifle shouldered on the aim line, crouching to fire, two-handed IK grip
+static void animateSoldier(Zombie& z, float dt) {
+    float mv = len(z.vel), ph = z.phase, run = clampf(mv / 2.2f, 0, 1), cr = z.crouch, aim = z.aim;
+    float stride = 0.18f + 0.42f * run, lean = 0.05f + 0.1f * run + 0.1f * aim;
+    float bob = fabsf(cosf(ph)) * 0.03f * run;
+    float gk = 1 - cr * 0.7f, legL = sinf(ph) * stride * gk + 0.9f * cr, legR = -sinf(ph) * stride * gk + 0.9f * cr;
+    float kneeL = 0.12f + 0.8f * std::max(0.0f, sinf(ph + 1.3f)) * run * (1 - cr) + 1.7f * cr, kneeR = 0.12f + 0.8f * std::max(0.0f, sinf(ph + 1.3f + PI)) * run * (1 - cr) + 1.7f * cr;
+    XF root = xf(rotY(z.yaw), z.p); XF* J = z.J;
+    J[ZJ_HIP] = root * xf(rotZ(0.02f * sinf(ph)), v3(0, 0.92f + bob - 0.30f * cr, 0));
+    J[ZJ_SPINE] = J[ZJ_HIP] * xf(rotX(lean), v3(0, 0.07f, 0));
+    J[ZJ_CHEST] = J[ZJ_SPINE] * xf(mmul(rotX(lean * 0.7f), rotY(-0.18f * aim)), v3(0, 0.25f, 0));
+    J[ZJ_NECK] = J[ZJ_CHEST] * xf(rotX(-0.15f), v3(0, 0.31f, 0.05f));
+    J[ZJ_HEAD] = J[ZJ_NECK] * xf(mmul(rotY(0.18f * aim), rotX(-(lean * 1.5f) + 0.12f - 0.05f * aim)), v3(0, 0.1f, 0.01f));
+    z.chestPos = J[ZJ_CHEST].t + mapply(J[ZJ_CHEST].R, v3(0, 0.12f, 0));
+    z.headPos = J[ZJ_HEAD].t + mapply(J[ZJ_HEAD].R, v3(0, 0.12f, 0.02f));
+    // legs
+    for (int sd = -1; sd <= 1; sd += 2) {
+        float lp = sd < 0 ? legL : legR, kb = sd < 0 ? kneeL : kneeR;
+        XF th = J[ZJ_HIP] * xf(mmul(rotX(-lp), rotZ(sd * 0.05f)), v3(sd * 0.095f, -0.05f, 0));
+        XF kn = th * xf(rotX(kb), v3(0, -0.44f, 0));
+        XF an = kn * xf(rotX(-kb * 0.4f - 0.1f), v3(0, -0.43f, 0));
+        J[sd < 0 ? ZJ_THL : ZJ_THR] = th; J[sd < 0 ? ZJ_KNL : ZJ_KNR] = kn; J[sd < 0 ? ZJ_ANL : ZJ_ANR] = an;
+    }
+    // rifle on the aim line: shouldered when firing, low ready when moving
+    V3 fwdH = v3(sinf(z.yaw), 0, cosf(z.yaw)); V3 low = norm(fwdH + v3(0, -0.75f, 0)); V3 F = norm(lerp3(low, norm(z.aimDir), aim));
+    if (z.rlT > 0) F = norm(lerp3(F, norm(fwdH + v3(0, -1.0f, 0)), 0.6f));
+    V3 up = v3(0, 1, 0), Lw = norm(cross(up, F)); if (len(Lw) < 0.3f) Lw = col0(J[ZJ_CHEST].R); V3 Uw = cross(F, Lw);
+    XF shR = J[ZJ_CHEST] * xf(mident(), v3(-0.205f, 0.25f, -0.01f)), shL = J[ZJ_CHEST] * xf(mident(), v3(0.205f, 0.25f, -0.01f));
+    V3 o = shR.t + F * lerpf(0.16f, 0.21f, aim) + Lw * 0.075f + Uw * lerpf(-0.02f, 0.05f, aim);
+    z.rO = o; z.rF = F;
+    V3 gripT = o - Uw * 0.12f - F * 0.02f, foreT = o + F * 0.3f - Uw * 0.065f + Lw * 0.01f;
+    if (z.rlT > 0) { float k = z.rlT; float dip = sinf(clampf((2.3f - k) / 2.3f, 0, 1) * PI); foreT = lerp3(foreT, o - Uw * 0.28f + F * 0.02f - Lw * 0.04f, dip); }
+    V3 eR, wR, eL, wL;
+    arm2(shR.t, gripT, norm(-Uw * 0.9f - Lw * 0.55f), 0.34f, 0.33f, eR, wR);
+    arm2(shL.t, foreT, norm(-Uw * 0.9f + Lw * 0.25f), 0.34f, 0.33f, eL, wL);
+    auto hand = [&](V3 elbow, V3 wrist, V3 dn) { V3 y = -dn; V3 zz2 = norm(F - y * dot(F, y)); V3 x = cross(y, zz2); return xf(fromCols(x, y, zz2), wrist); };
+    J[ZJ_SHR] = xf(shL.R, shL.t); J[ZJ_ELR] = xf(shL.R, eL); J[ZJ_WRR] = hand(eL, wL, norm(-Lw * 0.7f + Uw * 0.3f));
+    J[ZJ_SHL] = xf(shR.R, shR.t); J[ZJ_ELL] = xf(shR.R, eR); J[ZJ_WRL] = hand(eR, wR, norm(-Uw * 0.85f + F * 0.3f));
+}
 // procedural animation: a hunched, long-armed, twitching skeleton
 static void animateZombie(Zombie& z, float dt) {
+    if (z.soldier && z.state != 2) { animateSoldier(z, dt); return; }
     float ph = z.phase, runK = z.runner ? 1.0f : 0.0f;
     // twitches: the head and shoulders snap to a new angle now and then
     z.twT -= dt;
@@ -4189,7 +4264,7 @@ static void animateZombie(Zombie& z, float dt) {
     }
 }
 static void killZombie(Zombie& z, V3 dir, bool head) {
-    z.state = 2; z.deadT = 0; kills++;
+    z.state = 2; z.deadT = 0; kills++; stress = std::min(1.0f, stress + (z.soldier ? 0.09f : 0.045f));
     V3 fw = v3(sinf(z.yaw), 0, cosf(z.yaw));
     z.fallDir = dot(dir, fw) > 0 ? 1.0f : -1.0f;
     V3 base = z.p + v3(0, 1.0f, 0);   // don't fall through a wall: flip if there's no room
@@ -4199,7 +4274,7 @@ static void killZombie(Zombie& z, V3 dir, bool head) {
 }
 static void damageZombie(Zombie& z, float dmg, bool head, V3 dir, V3 hitP) {
     if (z.state == 2) return;
-    z.hp -= dmg; z.seen = true;
+    z.hp -= dmg; z.seen = true; if (z.soldier) z.hurtT = 4.0f;
     float force = std::min(3.0f, dmg * 0.012f);
     z.kick.v += 4 + force * 3; z.kickSide = dot(dir, v3(cosf(z.yaw), 0, -sinf(z.yaw))) > 0 ? 1.0f : -1.0f;
     z.vel = z.vel + v3(dir.x, 0, dir.z) * force; z.stun = std::max(z.stun, 0.12f + force * 0.15f);
@@ -4220,6 +4295,7 @@ static void damagePlayer(float d, V3 from) {
     if (dead) return;
     hp -= d; hurtFlash = 1; shake = 0.5f; regenT = 4.5f;
     if (mStage == 1) mCargo = std::max(0.0f, mCargo - d * 0.004f);
+    stress = std::min(1.0f, stress + d * 0.006f);
     V3 dir = norm(v3(from.x - player.x, 0, from.z - player.z));
     lookYawKick += dot(dir, camR) * 0.06f; camPitchV -= 2.5f;
     play(S_HURT, 0.9f);
@@ -4243,11 +4319,87 @@ static void updateSniper(Zombie& z, float dt) {
         V3 muz = eye + z.aimDir * 0.9f + v3(0, -0.1f, 0);
         float ph = clampf(0.62f - dist * 0.0022f, 0.16f, 0.55f) * (1 - 0.4f * clampf(moveAmt, 0, 1)) * (gun.ads.x > 0.5f ? 0.9f : 1.0f);
         bool hit = frand() < ph; V3 end = hit ? tp : tp + v3(frand2() * 1.6f, frand2() * 1.0f, frand2() * 1.6f) * (0.6f + dist * 0.01f);
-        Tracer tr = {muz, end, 0.45f}; tracers.push_back(tr); if (tracers.size() > 12) tracers.erase(tracers.begin());
+        Tracer tr = {muz, end, 0.45f}; tracers.push_back(tr); if (tracers.size() > 28) tracers.erase(tracers.begin());
         z.flashT = 0.12f; playFar(S_SNIPER, muz, 1.0f);
         for (int i = 0; i < 4; i++) spawnParticle(1, muz + z.aimDir * (0.1f * i), z.aimDir * 0.4f + v3(frand2() * 0.2f, 0.2f, frand2() * 0.2f), 0.9f, 0.1f + 0.03f * i, v3(0.7f, 0.6f, 0.5f));
         if (hit) damagePlayer(24.0f, z.p); else shake = std::max(shake, 0.18f);
         z.aimT = 0; z.cool = 2.6f + frand() * 3.5f;
+    }
+    animateZombie(z, dt);
+}
+// the soldiers: they advance in bounding overwatch, hold at a good range, strafe, fall back when you close in, duck behind the ridges when hit, fire in controlled bursts and reload
+static void updateSoldier(Zombie& z, float dt) {
+    z.cool = std::max(0.0f, z.cool - dt); z.flashT = std::max(0.0f, z.flashT - dt); z.hurtT = std::max(0.0f, z.hurtT - dt); z.rlT = std::max(0.0f, z.rlT - dt);
+    V3 eye = z.p + v3(0, 1.5f - 0.5f * z.crouch, 0), tp = camPos + v3(0, -0.15f, 0), to3 = tp - eye; float dist = len(to3);
+    bool field = !dead && inForest(player);
+    bool see = field && dist < 230 && !terrainBlocks(eye, tp) && !blocked2D(eye, tp);
+    V3 toP = v3(player.x - z.p.x, 0, player.z - z.p.z); float d2 = std::max(0.01f, len(toP)); V3 dirP = toP * (1 / d2);
+    z.sT -= dt; if (z.sT <= 0) { z.strafeDir = -z.strafeDir; z.sT = 1.6f + frand() * 2.4f; }
+    V3 sideV = v3(dirP.z, 0, -dirP.x) * z.strafeDir;
+    bool mover = (((z.sq & 3) + (int)(tNow / 5.0f)) & 1) == 0;
+    // took a hit: look for a ridge or dip that hides you from the player and run for it
+    if (z.hurtT > 3.4f && z.coverT <= 0 && field && frand() < 0.75f) {
+        float best = 1e9f; V3 bp = z.p;
+        for (int k = 0; k < 12; k++) {
+            float a = (k + frand()) * (2 * PI / 12), r = 5 + frand() * 9; V3 c = z.p + v3(sinf(a) * r, 0, cosf(a) * r);
+            if (!farFromRange(c) || c.x < MX0 + 6 || c.x > MX1 - 6 || c.z < MZ0 + 6 || c.z > MZ1 - 6) continue; c.y = terrainH(c.x, c.z);
+            if (!terrainBlocks(c + v3(0, 0.9f, 0), tp) || navBlock[navCZ(c.z) * GW + navCX(c.x)]) continue;
+            if (r < best) { best = r; bp = c; }
+        }
+        if (best < 1e8f) { z.goal = bp; z.coverT = 5.0f; }
+        else { z.strafeDir = -z.strafeDir; z.sT = 2; }
+    }
+    V3 wantDir = v3(0, 0, 0); float spd = 0, crT = 0; bool moving = true;
+    if (z.coverT > 0) {
+        V3 tc = v3(z.goal.x - z.p.x, 0, z.goal.z - z.p.z); float l = len(tc);
+        if (l > 0.9f) { wantDir = tc * (1 / l); spd = 3.4f; } else { spd = 0; crT = 1; z.coverT -= dt * 1.5f; }
+        z.coverT -= dt * 0.5f; if (see && l <= 0.9f) z.coverT -= dt * 2.0f;   // spotted in cover: pop out and fight
+    } else if (!see) { wantDir = navDir(z.p); spd = d2 > 70 ? 2.5f : 1.9f; }
+    else if (dist < 22) { wantDir = norm(-dirP + sideV * 0.6f); spd = 2.2f; }
+    else if (dist > 58) { wantDir = dirP; spd = 2.3f; }
+    else if (mover) { wantDir = norm(dirP * 0.35f + sideV * 0.95f); spd = 1.7f; }
+    else { spd = 0; crT = 0.9f; moving = false; }
+    if (z.burst > 0) spd *= 0.5f;
+    z.vel = z.vel + (wantDir * spd - z.vel) * std::min(1.0f, dt * 4.5f);
+    z.p = z.p + z.vel * dt;
+    {   // the range is a safe zone
+        const float M = 7;
+        if (z.p.x > -9 - M && z.p.x < 34 + M && z.p.z > -3 - M && z.p.z < 147 + M) {
+            float dl = z.p.x - (-9 - M), dr = (34 + M) - z.p.x, db = z.p.z - (-3 - M), df = (147 + M) - z.p.z, m = std::min(std::min(dl, dr), std::min(db, df));
+            if (m == dl) z.p.x = -9 - M; else if (m == dr) z.p.x = 34 + M; else if (m == db) z.p.z = -3 - M; else z.p.z = 147 + M;
+        }
+    }
+    for (size_t j = 0; j < zombies.size(); j++) { Zombie& o = zombies[j]; if (&o == &z || o.state == 2 || o.sniper) continue; V3 d = v3(z.p.x - o.p.x, 0, z.p.z - o.p.z); float l = len(d); if (l < 1.0f && l > 1e-4f) z.p = z.p + d * ((1.0f - l) / l * 0.5f * std::min(1.0f, dt * 6)); }
+    collideCircle(z.p, 0.26f); z.p.y = terrainH(z.p.x, z.p.z);
+    z.crouch += (crT - z.crouch) * std::min(1.0f, dt * 5);
+    float mvs = len(z.vel); z.phase += dt * (mvs * 3.3f + 0.3f);
+    float ty = (see || z.coverT > 0) && mvs < 2.6f ? atan2f(toP.x, toP.z) : (mvs > 0.1f ? atan2f(z.vel.x, z.vel.z) : z.yaw);
+    float dy = ty - z.yaw; while (dy > PI) dy -= 2 * PI; while (dy < -PI) dy += 2 * PI; z.yaw += dy * std::min(1.0f, dt * 6);
+    // aiming and firing
+    bool inCover = z.coverT > 0 && z.crouch > 0.8f;
+    float wantAim = (see && !inCover && z.rlT <= 0) ? 1.0f : (z.rlT > 0 ? 0.2f : 0.0f);
+    z.aim += (wantAim - z.aim) * std::min(1.0f, dt * 5);
+    V3 want = see ? norm(to3) : norm(v3(sinf(z.yaw), -0.1f, cosf(z.yaw)));
+    z.aimDir = norm(z.aimDir + (want - z.aimDir) * std::min(1.0f, dt * 7));
+    if (see && z.aim > 0.8f && z.rlT <= 0 && z.coverT <= 0) z.aimT += dt; else z.aimT = std::max(0.0f, z.aimT - dt * 2);
+    int firing = 0; for (const Zombie& o : zombies) if (o.soldier && o.burst > 0 && o.state != 2) firing++;
+    if (z.aimT > 0.9f && z.cool <= 0 && z.burst <= 0 && (!mover || !moving || frand() < 0.4f)) { if (firing < 2) { z.burst = 3 + (int)(frand() * 3); z.shotCD = 0; } else z.cool = 0.5f; }
+    if (z.burst > 0) {
+        z.shotCD -= dt;
+        if (z.shotCD <= 0 && see) {
+            z.shotCD = 0.1f; z.burst--; z.mag--; z.flashT = 0.06f;
+            V3 muz = z.rO + z.rF * 0.62f;
+            float ph = clampf(0.34f - dist * 0.0032f, 0.04f, 0.3f) * (1 - 0.45f * clampf(moveAmt, 0, 1)) * (gun.ads.x > 0.5f ? 0.85f : 1.0f) * (z.crouch > 0.5f ? 1.15f : 1.0f);
+            bool hit = frand() < ph; float sp = 0.7f + dist * 0.012f;
+            V3 end = hit ? tp : tp + v3(frand2() * sp, frand2() * sp * 0.6f, frand2() * sp);
+            Tracer tr = {muz, end, 0.3f}; tracers.push_back(tr); if (tracers.size() > 28) tracers.erase(tracers.begin());
+            playFar(S_M4, muz, 0.8f);
+            spawnParticle(1, muz, z.rF * 0.5f + v3(frand2() * 0.2f, 0.2f, frand2() * 0.2f), 0.8f, 0.08f, v3(0.7f, 0.6f, 0.5f));
+            if (hit) damagePlayer(4.5f, z.p);
+            else { float dd = len(end - tp); if (dd < 2.5f) { shake = std::max(shake, 0.12f); stress = std::min(1.0f, stress + 0.015f); } }
+            if (z.burst <= 0) z.cool = 1.3f + frand() * 1.9f;
+            if (z.mag <= 0) { z.rlT = 2.4f; z.mag = 30; z.burst = 0; z.cool = 0.5f; }
+        } else if (!see) z.burst = 0;
     }
     animateZombie(z, dt);
 }
@@ -4261,6 +4413,7 @@ static void updateZombies(float dt) {
         z.kick.step(0, 120, 10, dt);
         if (z.state == 2) { z.deadT += dt; animateZombie(z, dt); continue; }
         if (z.sniper) { updateSniper(z, dt); continue; }
+        if (z.soldier) { updateSoldier(z, dt); continue; }
         alive++;
         V3 to = v3(player.x - z.p.x, 0, player.z - z.p.z); float dist = len(to);
         V3 eye = z.p + v3(0, 1.5f, 0);
@@ -4319,6 +4472,8 @@ static void updateZombies(float dt) {
             hordeT -= dt;
             if (hordeT <= 0 && alive < MAX_ZOMBIES + 18) { if (spawnZombie()) hordeT = 2.0f + frand() * 3.0f; else hordeT = 1; }
         }
+        squadT -= dt; int sol = 0; for (auto& z : zombies) if (z.soldier && z.state != 2) sol++;
+        if (squadT <= 0) { if (sol <= 3) spawnSquad(105, 145); squadT = (mStage == 1 ? 110.0f : 70.0f) + frand() * 50.0f; }
     } else { herdT = std::max(herdT, 3.0f); hordeT = std::max(hordeT, 2.0f); }
 }
 
@@ -4417,7 +4572,7 @@ static void drawZombie(const Zombie& z) {
     V3 c0 = z.state == 2 ? z.p + v3(0, 0.3f, 0) : z.chestPos;
     float dist = len(c0 - camPos);
     { V3 v = toView(c0); if (v.z < -1.2f) return; float m = 1.3f * FOC; if (fabsf(v.x) * FOC > W * 0.5f * v.z + m || fabsf(v.y) * FOC > H * 0.5f * v.z + m) { if (v.z > 1.2f) return; } }
-    if (dist > (z.sniper ? 260.0f : 190.0f)) return;
+    if (dist > (z.sniper || z.soldier ? 260.0f : 190.0f)) return;
     if (dist > 30 && terrainBlocks(camPos, z.headPos) && terrainBlocks(camPos, z.chestPos)) return;
     bool lod = dist > 14, far_ = dist > 28, vfar = dist > 70;
     {   // hills hide the legs of zombies behind them: find the sight line that just grazes the ridge and cut the body below it
@@ -4441,6 +4596,7 @@ static void drawZombie(const Zombie& z) {
     }
     const XF* J = z.J;
     V3 side = col0(J[ZJ_CHEST].R), hipSide = col0(J[ZJ_HIP].R);
+    const bool sd = z.soldier && z.state != 2;
     V3 skin = z.skin, dirt = mulv(z.skin, v3(0.55f, 0.5f, 0.45f));
     int S = vfar ? 4 : (far_ ? 6 : (lod ? 7 : 10));
     // torso: pelvis -> waist -> ribs -> shoulders -> neck
@@ -4455,7 +4611,20 @@ static void drawZombie(const Zombie& z) {
                     zr(J[ZJ_NECK], v3(0, 0.0f, 0), 0.052f, 0.058f, 0.3f, T_SKIN, skin),
                     zr(J[ZJ_NECK], v3(0, 0.1f, 0.0f), 0.048f, 0.052f, 0.7f, T_SKIN, skin)};
       R[6].tile = T_SKIN; R[6].tint = mulv(skin, v3(0.9f, 0.88f, 0.86f));
+      if (z.soldier) { for (int i = 0; i < 7; i++) R[i].tile = T_FABRIC; R[6].tint = z.shirt; R[0].tint = R[1].tint = z.pants; }
       zLoft(R, 9, S, nullptr, true, J[ZJ_HIP].t + mapply(J[ZJ_HIP].R, v3(0, -0.15f, 0)), z.headless, J[ZJ_NECK].t + mapply(J[ZJ_NECK].R, v3(0, 0.13f, 0))); }
+    if (z.soldier) {   // plate carrier, belt and mag pouches
+        V3 vt = v3(0.2f, 0.18f, 0.12f), bt = v3(0.12f, 0.115f, 0.1f);
+        ZRing V[4] = {zr(J[ZJ_CHEST], v3(0, 0.03f, 0.0f), 0.182f, 0.122f, 0.0f, T_FABRIC, vt), zr(J[ZJ_CHEST], v3(0, 0.11f, 0.0f), 0.2f, 0.13f, 0.3f, T_FABRIC, vt),
+                      zr(J[ZJ_CHEST], v3(0, 0.2f, 0.0f), 0.212f, 0.123f, 0.6f, T_FABRIC, vt), zr(J[ZJ_CHEST], v3(0, 0.265f, 0.0f), 0.16f, 0.1f, 1.0f, T_FABRIC, vt)};
+        zLoft(V, 4, far_ ? 5 : 8, nullptr, true, J[ZJ_CHEST].t + mapply(J[ZJ_CHEST].R, v3(0, 0.0f, 0)), true, J[ZJ_CHEST].t + mapply(J[ZJ_CHEST].R, v3(0, 0.29f, 0)));
+        ZRing Bt[2] = {zr(J[ZJ_HIP], v3(0, 0.0f, 0), 0.158f, 0.108f, 0.0f, T_FABRIC, bt), zr(J[ZJ_HIP], v3(0, 0.07f, 0), 0.158f, 0.108f, 1.0f, T_FABRIC, bt)};
+        zLoft(Bt, 2, far_ ? 5 : 8, nullptr, false, v3(0, 0, 0), false, v3(0, 0, 0));
+        if (!far_) for (int k = -1; k <= 1; k++) {
+            ZRing P[3] = {zr(J[ZJ_CHEST], v3(k * 0.065f, 0.05f, 0.128f), 0.03f, 0.022f, 0.0f, T_FABRIC, bt * 1.3f), zr(J[ZJ_CHEST], v3(k * 0.065f, 0.12f, 0.132f), 0.032f, 0.024f, 0.5f, T_FABRIC, bt * 1.3f), zr(J[ZJ_CHEST], v3(k * 0.065f, 0.18f, 0.128f), 0.03f, 0.022f, 1.0f, T_FABRIC, bt * 1.3f)};
+            zLoft(P, 3, 5, nullptr, true, P[0].c - col1(J[ZJ_CHEST].R) * 0.01f, true, P[2].c + col1(J[ZJ_CHEST].R) * 0.01f);
+        }
+    }
     // head: skull-like profile, sunken eyes, open jaw, wrapped face texture
     if (!z.headless) {
         static const float HY[10] = {-0.01f, 0.025f, 0.062f, 0.1f, 0.135f, 0.168f, 0.2f, 0.228f, 0.25f, 0.264f};
@@ -4466,8 +4635,10 @@ static void drawZombie(const Zombie& z) {
         const int HS = vfar ? 6 : (far_ ? 8 : (lod ? 10 : 14)); ZRing R[10]; float mod[10 * 14];
         for (int r = 0; r < 10; r++) {
             R[r] = zr(J[ZJ_HEAD], v3(0, HY[r], HO[r]), HX[r], HZ[r], HV[r], T_ZHEAD, skin);
+            if (z.soldier) { R[r].tile = r <= 3 ? T_FABRIC : T_SKIN; R[r].tint = r <= 3 ? v3(0.10f, 0.1f, 0.095f) : skin; }
             for (int s = 0; s < HS; s++) {
                 float a = 2 * PI * s / HS, fwd = -cosf(a), sd = sinf(a), m = 1;   // fwd = 1 at the face
+                if (z.soldier) { if (r == 3) m += 0.08f * smooth(0.93f, 1.0f, fwd); if (r == 5) m += 0.03f * smooth(0.6f, 0.95f, fwd); mod[r * HS + s] = m; continue; }
                 if (r == 4) m -= 0.17f * smooth(0.55f, 0.9f, fwd) * smooth(0.12f, 0.4f, fabsf(sd));   // eye sockets
                 if (r == 5) m += 0.05f * smooth(0.6f, 0.95f, fwd);                                    // brow ridge
                 if (r == 3) m += 0.1f * smooth(0.93f, 1.0f, fwd) - 0.08f * smooth(0.3f, 0.6f, fabsf(sd)) * smooth(0.2f, 0.7f, fwd);   // nose, hollow cheeks
@@ -4477,9 +4648,14 @@ static void drawZombie(const Zombie& z) {
             }
         }
         zLoft(R, 10, HS, mod, false, v3(0, 0, 0), true, J[ZJ_HEAD].t + mapply(J[ZJ_HEAD].R, v3(0, 0.27f, -0.012f)));
+        if (z.soldier) {   // tactical goggles
+            ZRing G[3] = {zr(J[ZJ_HEAD], v3(0, 0.118f, 0.0f), 0.092f, 0.108f, 0.0f, T_FABRIC, v3(0.05f, 0.055f, 0.06f)), zr(J[ZJ_HEAD], v3(0, 0.136f, 0.004f), 0.095f, 0.112f, 0.5f, T_FABRIC, v3(0.07f, 0.075f, 0.09f)), zr(J[ZJ_HEAD], v3(0, 0.158f, 0.0f), 0.09f, 0.106f, 1.0f, T_FABRIC, v3(0.05f, 0.055f, 0.06f))};
+            zLoft(G, 3, far_ ? 6 : 10, nullptr, false, v3(0, 0, 0), false, v3(0, 0, 0));
+            V3 hf2 = col2(J[ZJ_HEAD].R); if (!far_ && dot(hf2, camPos - z.headPos) > 0) { V3 gp = J[ZJ_HEAD].t + mapply(J[ZJ_HEAD].R, v3(0, 0.138f, 0.112f)); emitSprite(gp, 0.05f, T_GLOW, v3(1.0f, 0.55f, 0.28f), 0.18f, 1, -0.03f); }
+        }
         // eyes: a dull, wet glint in the dark sockets
         V3 hf = col2(J[ZJ_HEAD].R);
-        if (dot(hf, camPos - z.headPos) > 0 && z.state != 2 && dist < 30) {
+        if (dot(hf, camPos - z.headPos) > 0 && z.state != 2 && dist < 30 && !z.soldier) {
             for (int e = -1; e <= 1; e += 2) {
                 V3 ep = J[ZJ_HEAD].t + mapply(J[ZJ_HEAD].R, v3(e * 0.031f, 0.136f, 0.078f));
                 float a = 0.55f * fogAt(dist, fogDensAt(ep)) * (0.7f + 0.3f * sinf(tNow * 3 + e));
@@ -4489,7 +4665,7 @@ static void drawZombie(const Zombie& z) {
         }
     } else emitSprite(J[ZJ_NECK].t + mapply(J[ZJ_NECK].R, v3(0, 0.1f, 0)), 0.06f, T_BLOOD, v3(0.5f, 0.5f, 0.5f), 1, 0, -0.02f);
     if (z.helmet && !z.headless) {   // olive combat helmet
-        V3 ol = v3(0.2f, 0.24f, 0.15f);
+        V3 ol = z.soldier ? v3(0.30f, 0.29f, 0.2f) : v3(0.2f, 0.24f, 0.15f);
         ZRing R[5] = {zr(J[ZJ_HEAD], v3(0, 0.085f, 0.004f), 0.086f, 0.104f, 0.3f, T_FABRIC, ol), zr(J[ZJ_HEAD], v3(0, 0.15f, 0.004f), 0.1f, 0.116f, 0.5f, T_FABRIC, ol),
                       zr(J[ZJ_HEAD], v3(0, 0.215f, 0.0f), 0.098f, 0.112f, 0.7f, T_FABRIC, ol), zr(J[ZJ_HEAD], v3(0, 0.262f, 0.0f), 0.072f, 0.086f, 0.85f, T_FABRIC, ol),
                       zr(J[ZJ_HEAD], v3(0, 0.29f, 0.0f), 0.03f, 0.04f, 1.0f, T_FABRIC, ol)};
@@ -4500,9 +4676,31 @@ static void drawZombie(const Zombie& z) {
     if (far_) LS = 3;
     for (int s = 0; s < 2; s++) {
         int sh = s ? ZJ_SHR : ZJ_SHL, el = s ? ZJ_ELR : ZJ_ELL, wr = s ? ZJ_WRR : ZJ_WRL;
+        if (z.soldier) {
+            const float rad[5] = {0.058f, 0.052f, 0.046f, 0.042f, 0.034f};
+            drawLimb(J[sh].t, J[el].t, J[wr].t, side, rad, LS, T_FABRIC, z.shirt, T_FABRIC, z.shirt * 0.95f, false);
+            if (!far_) drawHand(J[wr], side, v3(0.1f, 0.095f, 0.09f), std::min(LS, 5));
+            continue;
+        }
         const float rad[5] = {0.052f, 0.042f, 0.034f, 0.032f, 0.024f};
         drawLimb(J[sh].t, J[el].t, J[wr].t, side, rad, LS, T_ZSHIRT, z.shirt, T_SKIN, skin, false);
         if (!far_) drawHand(J[wr], side, mulv(skin, v3(0.85f, 0.83f, 0.8f)), LS);
+    }
+    if (sd) {   // assault rifle in the soldier's hands
+        V3 F = z.rF, Lw = norm(cross(v3(0, 1, 0), F)); if (len(Lw) < 0.3f) Lw = col0(J[ZJ_CHEST].R); V3 Uw = cross(F, Lw), o = z.rO, dk = v3(0.1f, 0.1f, 0.11f), tn = v3(0.2f, 0.18f, 0.13f); int sdn = far_ ? 4 : 6;
+        ZRing Rc[5] = {zrAxis(o - F * 0.32f, F, Lw, 0.024f, 0.05f, 0.0f, T_FABRIC, dk), zrAxis(o - F * 0.18f, F, Lw, 0.02f, 0.046f, 0.3f, T_FABRIC, dk), zrAxis(o - F * 0.04f, F, Lw, 0.026f, 0.05f, 0.5f, T_FABRIC, dk),
+                       zrAxis(o + F * 0.1f, F, Lw, 0.028f, 0.048f, 0.7f, T_FABRIC, dk), zrAxis(o + F * 0.16f, F, Lw, 0.026f, 0.036f, 1.0f, T_FABRIC, tn)};
+        zLoft(Rc, 5, sdn, nullptr, true, o - F * 0.34f, false, o);
+        ZRing Hg[3] = {zrAxis(o + F * 0.14f, F, Lw, 0.03f, 0.034f, 0.0f, T_FABRIC, tn), zrAxis(o + F * 0.3f, F, Lw, 0.029f, 0.031f, 0.5f, T_FABRIC, tn), zrAxis(o + F * 0.42f, F, Lw, 0.016f, 0.016f, 1.0f, T_FABRIC, dk)};
+        zLoft(Hg, 3, sdn, nullptr, false, o, true, o + F * 0.64f);
+        if (!far_) {
+            V3 mo = o - Uw * 0.04f + F * 0.02f, me = o - Uw * 0.17f + F * 0.045f; V3 ma = me - mo;
+            ZRing Mg[2] = {zrAxis(mo, ma, Lw, 0.014f, 0.024f, 0.0f, T_FABRIC, dk * 1.4f), zrAxis(me, ma, Lw, 0.014f, 0.024f, 1.0f, T_FABRIC, dk * 1.4f)};
+            zLoft(Mg, 2, 5, nullptr, false, mo, true, me + norm(ma) * 0.01f);
+            V3 so = o + Uw * 0.06f; ZRing Sc[2] = {zrAxis(so - F * 0.04f, F, Lw, 0.016f, 0.016f, 0.0f, T_FABRIC, dk), zrAxis(so + F * 0.09f, F, Lw, 0.018f, 0.018f, 1.0f, T_FABRIC, dk)};
+            zLoft(Sc, 2, 5, nullptr, true, so - F * 0.05f, true, so + F * 0.1f);
+        }
+        if (z.flashT > 0) { V3 muz = o + F * 0.66f; float k = z.flashT / 0.06f; emitSprite(muz, 0.22f + dist * 0.0025f, T_GLOW, v3(1.0f, 0.75f, 0.4f), k, 1, -0.12f); emitSprite(muz, 0.07f, T_GLOW, v3(1, 1, 0.9f), k, 1, -0.13f); }
     }
     if (z.sniper && z.state != 2) {   // the long rifle, aimed at you, with a scope that glints
         V3 fwd = z.aimDir, o = z.chestPos + fwd * 0.22f + v3(0, -0.05f, 0) + side * 0.07f, up = v3(0, 1, 0), dk = v3(0.12f, 0.12f, 0.13f);
@@ -4520,10 +4718,15 @@ static void drawZombie(const Zombie& z) {
     // legs + bare, filthy feet
     for (int s = 0; s < 2; s++) {
         int th = s ? ZJ_THR : ZJ_THL, kn = s ? ZJ_KNR : ZJ_KNL, an = s ? ZJ_ANR : ZJ_ANL;
-        const float rad[5] = {0.086f, 0.072f, 0.052f, 0.047f, 0.034f};
+        float lk = z.soldier ? 1.18f : 1.0f; const float rad[5] = {0.086f * lk, 0.072f * lk, 0.052f * lk, 0.047f * lk, 0.034f * lk};
         drawLimb(J[th].t, J[kn].t, J[an].t, hipSide, rad, LS, T_FABRIC, z.pants, T_FABRIC, z.pants * 0.9f, false);
         if (far_) continue;
         V3 fw = col2(J[an].R), dn = col1(J[an].R) * -1.0f; V3 a = J[an].t;
+        if (z.soldier) {
+            V3 bk = v3(0.07f, 0.065f, 0.06f);
+            ZRing B[4] = {zrAxis(a + col1(J[an].R) * 0.1f, -col1(J[an].R), hipSide, 0.055f, 0.055f, 0, T_FABRIC, bk), zrAxis(a, fw, hipSide, 0.05f, 0.05f, 0.4f, T_FABRIC, bk), zrAxis(a + fw * 0.09f + dn * 0.04f, fw, hipSide, 0.052f, 0.034f, 0.7f, T_FABRIC, bk), zrAxis(a + fw * 0.2f + dn * 0.055f, fw, hipSide, 0.044f, 0.022f, 1, T_FABRIC, bk)};
+            zLoft(B, 4, LS, nullptr, true, a - fw * 0.05f, true, a + fw * 0.23f + dn * 0.055f); continue;
+        }
         ZRing R[3] = {zrAxis(a, fw, hipSide, 0.036f, 0.034f, 0, T_SKIN, dirt), zrAxis(a + fw * 0.08f + dn * 0.04f, fw, hipSide, 0.042f, 0.026f, 0.5f, T_SKIN, dirt), zrAxis(a + fw * 0.17f + dn * 0.05f, fw, hipSide, 0.036f, 0.018f, 1, T_SKIN, dirt)};
         zLoft(R, 3, LS, nullptr, true, a - fw * 0.04f, true, a + fw * 0.21f + dn * 0.05f);
     }
@@ -5005,6 +5208,12 @@ static void dropMag(int w) {
     if (mags.size() > 12) mags.erase(mags.begin());
     mags.push_back(m);
 }
+static void fumbleDropMag(int w) {
+    M3 R = poseRot(curPose); V3 c = viewToWorld(gunToView(v3(-0.1f, -0.22f, 0.0f), curPose, R));
+    DMag m; m.p = c; m.v = v3(0, -0.4f, 0) + pvel * 0.5f - camR * 0.25f; m.yaw = yaw + 0.5f; m.yawv = frand2() * 5; m.roll = 0; m.w = w; m.rest = false;
+    if (mags.size() > 12) mags.erase(mags.begin()); mags.push_back(m);
+    play(S_TINK, 0.7f); shake = std::max(shake, 0.2f); showMsg("FUMBLED THE MAG");
+}
 static void startCycle(float delay) { gun.act = 2; gun.actT = -delay; gun.flagA = gun.flagB = gun.flagC = false; }
 static void startReload() {
     if (busy() || dead) return;
@@ -5020,7 +5229,7 @@ static void startReload() {
     if (curW == W_SG || curW == W_M24) { if (W.mag >= WD[curW].magSize) return; }
     else if (isPistol(curW)) { if (W.mag >= WD[curW].magSize) return; }
     else if (W.mag >= WD[curW].magSize && W.chambered) return;
-    gun.act = 1; gun.actT = 0; gun.actStage = 0; gun.flagA = gun.flagB = gun.flagC = false; gun.stopReload = false;
+    gun.act = 1; gun.actT = 0; gun.actStage = 0; gun.flagA = gun.flagB = gun.flagC = false; gun.stopReload = false; gun.fumbleT = 0; gun.fumbled = false; gun.willFumble = frand() < fumbleChance();
     gun.emptyReload = (curW == W_M4 || isPistol(curW)) ? (W.mag == 0) : !W.chambered;
     runOn = false;
 }
@@ -5134,7 +5343,8 @@ static void updateRevolverReload(float dt) {
                 gun.cylTarget += diff;
             }
             gun.loadAnim += dt / 0.2f;
-            if (gun.loadAnim >= 1) { gun.ch[gun.loadingCh] = CH_LIVE; reserve--; gun.loadingCh = -1; play(S_INSERT, 0.6f); gun.reloadT = 0; }
+            if (gun.loadAnim >= 1 && frand() < fumbleChance() * 0.5f) { reserve = std::max(0, reserve - 1); spawnCasing(0, viewToWorld(gunToView(v3(-0.03f, -0.05f, 0.0f), curPose, poseRot(curPose))), v3(frand2() * 0.3f, -0.2f, frand2() * 0.3f), v3(1, 0, 0)); gun.loadAnim = -1.6f; shake = std::max(shake, 0.15f); showMsg("DROPPED A ROUND"); }
+            else if (gun.loadAnim >= 1) { gun.ch[gun.loadingCh] = CH_LIVE; reserve--; gun.loadingCh = -1; play(S_INSERT, 0.6f); gun.reloadT = 0; }
             break;
         }
         case 5: if (gun.reloadT > 0.45f) { gun.reloadState = 0; gun.reloadT = 0; gun.cylTarget = gun.cur * PI / 3; } break;
@@ -5142,7 +5352,7 @@ static void updateRevolverReload(float dt) {
 }
 // reloads, pump / bolt cycling, weapon swap for the long guns
 static void updateAction(float dt) {
-    gun.actT += dt; float T = gun.actT;
+    gun.actT += dt; if (gun.fumbleT > 0) { gun.fumbleT -= dt; gun.actT -= dt; } float T = gun.actT;
     WState& W = ws[curW];
     gun.pump = 0; gun.bolt = 0; gun.boltRot = 0; gun.charge = 0; gun.shellK = -1; gun.magOff = v3(0, 0, 0); gun.magRot = 0;
     if (gun.act == 0) { gun.magVis = true; return; }
@@ -5180,6 +5390,7 @@ static void updateAction(float dt) {
         V3 T3 = norm(pGB(curW) - pGT(curW));
         if (T < tRel) gun.magOff = T3 * (0.012f * smooth(tRel - 0.08f, tRel, T));
         if (T > tRel && !gun.flagA) { gun.flagA = true; play(S_MAGOUT, 0.8f); dropMag(curW); gun.magVis = false; W.reserve += W.mag; W.mag = 0; }
+        if (gun.willFumble && !gun.fumbled && T > tIn0 - 0.03f) { gun.fumbled = true; gun.fumbleT = 1.0f; fumbleDropMag(curW); }
         if (T > tIn0) { gun.magVis = !gun.flagB || true; float k = smooth(tIn0, tSeat - 0.03f, T); gun.magOff = T3 * (0.11f * (1 - k)) + v3(-0.05f * (1 - k) * (1 - k), 0, 0); gun.magRot = -0.3f * (1 - k) * (1 - k); }
         else if (gun.flagA) gun.magVis = false;
         if (T > tSeat && !gun.flagB) { gun.flagB = true; play(S_MAGIN, 0.9f); int take = std::min(WD[curW].magSize, W.reserve); W.mag = take; W.reserve -= take; gun.recoilP.v -= 2.4f; gun.magOff = v3(0, 0, 0); gun.magRot = 0; }
@@ -5204,7 +5415,8 @@ static void updateAction(float dt) {
             if (W.mag >= WD[W_M24].magSize || W.reserve <= 0 || gun.stopReload) { gun.actStage = 2; gun.stageT = T; gun.shellK = -1; gun.flagA = gun.flagB = false; }
             else {
                 float k = (T - gun.stageT) / 0.4f; gun.shellK = clampf(k, 0, 1);
-                if (k >= 1) { W.mag++; W.reserve--; play(S_INSERT, 0.8f); gun.recoilP.v -= 0.8f; gun.stageT = T; }
+                if (k >= 1 && frand() < fumbleChance() * 0.55f) { W.reserve = std::max(0, W.reserve - 1); spawnCasing(4, viewToWorld(gunToView(v3(0.05f, -0.1f, 0.0f), curPose, poseRot(curPose))), v3(frand2() * 0.3f, -0.2f, frand2() * 0.3f), v3(1, 0, 0)); gun.stageT = T; gun.fumbleT = 0.5f; shake = std::max(shake, 0.15f); showMsg("DROPPED A ROUND"); }
+                else if (k >= 1) { W.mag++; W.reserve--; play(S_INSERT, 0.8f); gun.recoilP.v -= 0.8f; gun.stageT = T; }
             }
         } else {
             float t = T - gun.stageT;
@@ -5218,6 +5430,7 @@ static void updateAction(float dt) {
         bool sn = curW == W_SN; float sc = sn ? 1.25f : 1.0f;
         float tOut = 0.32f * sc, tIn0 = 0.62f * sc, tSeat = 1.12f * sc;
         if (T > tOut && !gun.flagA) { gun.flagA = true; play(S_MAGOUT, 0.8f); dropMag(curW); gun.magVis = false; W.reserve += W.mag; W.mag = 0; }
+        if (gun.willFumble && !gun.fumbled && T > tIn0 - 0.03f) { gun.fumbled = true; gun.fumbleT = 1.1f; fumbleDropMag(curW); }
         if (T > tIn0) { gun.magVis = true; float k = smooth(tIn0, tSeat - 0.04f, T); gun.magOff = v3(0, -0.25f * (1 - k), -0.06f * (1 - k)); gun.magRot = 0.35f * (1 - k); }
         if (T > tSeat && !gun.flagB) { gun.flagB = true; play(S_MAGIN, 0.9f); int take = std::min(WD[curW].magSize, W.reserve); W.mag = take; W.reserve -= take; gun.recoilP.v -= 2.0f; }
         if (!sn && gun.emptyReload) {
@@ -5232,7 +5445,8 @@ static void updateAction(float dt) {
         if (gun.actStage == 0) { if (T > 0.35f) { gun.actStage = 1; gun.stageT = T; } }
         else if (gun.actStage == 1) {
             float k = (T - gun.stageT) / 0.42f; gun.shellK = clampf(k, 0, 1);
-            if (k >= 1) {
+            if (k >= 1 && frand() < fumbleChance() * 0.55f) { W.reserve = std::max(0, W.reserve - 1); spawnCasing(2, viewToWorld(gunToView(v3(-0.05f, -0.1f, 0.03f), curPose, poseRot(curPose))), v3(frand2() * 0.3f, -0.2f, frand2() * 0.3f), v3(1, 0, 0)); gun.stageT = T; gun.fumbleT = 0.5f; shake = std::max(shake, 0.15f); showMsg("DROPPED A SHELL"); }
+            else if (k >= 1) {
                 W.mag++; W.reserve--; play(S_SHELLIN, 0.8f); gun.recoilP.v -= 1.2f; gun.stageT = T;
                 if (W.mag >= WD[W_SG].magSize || W.reserve <= 0 || gun.stopReload) { gun.actStage = 2; gun.stageT = T; gun.shellK = -1; }
             }
@@ -5296,6 +5510,7 @@ static GunPose computePose() {
         if (curW == W_SG) { ro.z -= 0.012f * gun.pump; rp += 0.03f * gun.pump; rr -= 0.05f * gun.pump; }
         if (isBolt(curW)) { float k = gun.boltRot; rr += 0.18f * k * (1 - a * 0.6f); ry += 0.05f * k; ro.y += 0.01f * gun.bolt; }
     }
+    if (gun.act == 1) { float an = clampf(gun.actT / 0.4f, 0.0f, 1.0f), dp = sinf(an * PI); ro.y -= 0.014f * dp; rp -= 0.05f * dp; rr += 0.04f * dp; }   // dip the gun as you start the reload
     P.swing = sw * 1.32f; P.pitch += rp; P.roll += rr; P.yaw += ry; P.pos = P.pos + ro;
     // physics springs: sway, recoil, bob, breathing, near-wall lowering, swapping
     float notIns = 1 - s, adsK = 1 - 0.8f * a;
@@ -5306,6 +5521,9 @@ static GunPose computePose() {
     P.pos.x += sinf(bobPh) * 0.009f * moveAmt * notIns * adsK; P.pos.y -= fabsf(cosf(bobPh)) * 0.011f * moveAmt * notIns * adsK;
     P.roll += sinf(bobPh) * 0.02f * moveAmt * notIns * adsK;
     P.pitch += (sinf(tNow * 1.3f) * 0.006f + sinf(tNow * 0.7f) * 0.004f) * adsK;
+    { float st = stress * stress;   // shaky hands under stress, worse while a fumble is happening
+      float sh = st * (0.6f + (gun.fumbleT > 0 ? 1.6f : 0.0f));
+      P.pos.x += sinf(tNow * 21.0f) * 0.0016f * sh; P.pos.y += sinf(tNow * 17.0f + 2) * 0.0016f * sh; P.roll += sinf(tNow * 14.0f) * 0.012f * sh; P.pitch += sinf(tNow * 19.0f + 1) * 0.01f * sh; }
     P.yaw += sinf(tNow * 0.9f) * 0.004f * adsK;
     P.pitch -= gun.lower.x * 0.55f * notIns; P.pos.y -= gun.lower.x * 0.035f; P.pos.z -= gun.lower.x * 0.06f;
     P.pitch -= gun.swap.x * 1.1f; P.pos.y -= gun.swap.x * 0.22f; P.pos.x -= gun.swap.x * 0.09f; P.yaw -= gun.swap.x * 0.5f; P.roll -= gun.swap.x * 0.65f;   // whips in diagonally from low left
@@ -5450,6 +5668,7 @@ static void renderWeapon() {
             else if (T < tSeat + 0.08f * sc) { lp = holdMag; lu = -Tg; }
             else { float k = smooth(tSeat + 0.08f * sc, tSeat + 0.3f * sc, T); lp = lerp3(holdMag, LH[curW], k); lu = lerp3(-Tg, LU[curW], k); }
         }
+        if (gun.fumbleT > 0) lp = lp + v3(sinf(tNow * 38) * 0.012f, cosf(tNow * 31) * 0.014f - 0.025f, sinf(tNow * 27) * 0.008f);
         lp = lp + v3(-0.08f, -0.22f, -0.15f) * gun.leftAway.x; lp.y -= (1 - handK) * 0.4f;
         if (curW == W_SG && gun.act == 1 && gCarryOn) lp = gCarryPos + v3(-0.02f, -0.03f, -0.012f);   // fingers around the shell
         if ((curW == W_M4 || curW == W_SN) && gun.act == 1) {   // support hand: pull the old mag, fetch a fresh one, drive it home, (charge)
@@ -6186,7 +6405,7 @@ static void updateMission(float dt) {
     mTime += dt;
     if (sprinting) mCargo -= 0.004f * dt;   // running with a heavy load shakes the cargo
     for (int r = 0; r < 3; r++) if (!mRelayDone[r] && d2D(player, mRelayP[r]) < 6.0f) {
-        mRelayDone[r] = true; mCargo = std::min(1.0f, mCargo + 0.4f); hp = std::min(100.0f, hp + 35.0f); showMsg("RELAY POST. CARGO RECHECKED, YOU CAN BREATHE."); play(S_SWAP, 0.6f);
+        mRelayDone[r] = true; mCargo = std::min(1.0f, mCargo + 0.4f); hp = std::min(100.0f, hp + 35.0f); stress = std::max(0.0f, stress - 0.5f); showMsg("RELAY POST. CARGO RECHECKED, YOU CAN BREATHE."); play(S_SWAP, 0.6f);
     }
     if (mCargo <= 0) { mCargo = 0; mStage = 0; mLost = true; mCrate = player; mCrate.y = terrainH(mCrate.x, mCrate.z); showMsg("CARGO DESTROYED. SALVAGE WHAT IS LEFT."); return; }
     V3 d = mDst();
@@ -6252,6 +6471,20 @@ static void drawMission() {
         }
     }
 }
+static void updateStress(float dt) {
+    if (dead) { stress = std::max(0.0f, stress - dt * 0.2f); return; }
+    int near8 = 0, near3 = 0; float nearest = 1e9f;
+    for (const Zombie& z : zombies) {
+        if (z.state == 2) continue; float d = d2D(z.p, player);
+        if (z.soldier || z.sniper) { if (d < nearest && d < 60) nearest = d; continue; }
+        nearest = std::min(nearest, d); if (d < 8) near8++; if (d < 3) near3++;
+    }
+    stress += dt * (0.035f * std::min(near8, 6) + 0.1f * std::min(near3, 3));
+    if (nearest > 22) stress -= dt * 0.07f; else if (nearest > 10) stress -= dt * 0.025f;
+    if (mStage == 1 && !sprinting) stress -= dt * 0.01f;
+    stress = clampf(stress, 0.0f, 1.0f);
+    heartPh += dt * (1.0f + stress * 2.6f); if (heartPh > 1.0f) { heartPh -= 1.0f; if (stress > 0.5f) play(S_STEP1, 0.18f + 0.3f * stress, -0.6f); }
+}
 static void drawMissionHUD(float u) {
     V3 tgt = mStage == 0 ? mCrate : mDst(); float dist = d2D(player, tgt); char b[96];
     if (mStage == 0) snprintf(b, sizeof b, "%s  %d M", mLost ? "SALVAGE THE CARGO" : "COLLECT SUPPLIES AT THE DEPOT", (int)dist);
@@ -6280,7 +6513,7 @@ static void resetGame() {
     resetWeapons();
     player = v3(10.0f, 0, 6.4f); pvel = v3(0, 0, 0); yaw = 0; pitch = 0;
     hp = 100; dead = false; deadT = 0; hurtFlash = 0;
-    zombies.clear(); casings.clear(); mags.clear(); parts.clear(); dsnds.clear();
+    squadT = 40; stress = 0; zombies.clear(); casings.clear(); mags.clear(); parts.clear(); dsnds.clear();
     kills = 0; hordeOn = false; hordeT = 3; herdT = 6; moverMode = 1; tracers.clear(); sniperWarnT = 0;
     resetTargets();
     while (pickups.size() > basePickups) pickups.pop_back();
@@ -6492,8 +6725,8 @@ int main(int argc, char* argv[]) {
         float strafe = dot(pvel, rt) / RUN_SPEED;
         camRoll += (-strafe * 0.03f - clampf(turnRate, -4, 4) * 0.018f + sinf(bobPh) * 0.012f * moveAmt - camRoll) * std::min(1.0f, dt * 7);
         float scopeSway = (isScoped(curW) ? gun.ads.x : 0) * 1.0f;
-        float sp = pitch + camPitchKick * 0.035f + shake * 0.03f * sinf(tNow * 70) + scopeSway * 0.004f * sinf(tNow * 1.1f);
-        float sy = yaw + shake * 0.022f * sinf(tNow * 53) + scopeSway * 0.005f * sinf(tNow * 0.8f + 1);
+        float st2 = stress * stress; float sp = pitch - 0.03f * gun.leftAway.x + st2 * (0.0045f * sinf(tNow * 13.7f) + 0.0025f * sinf(tNow * 23.1f)) + camPitchKick * 0.035f + shake * 0.03f * sinf(tNow * 70) + scopeSway * 0.004f * sinf(tNow * 1.1f);
+        float sy = yaw + st2 * 0.004f * sinf(tNow * 11.3f + 1) + shake * 0.022f * sinf(tNow * 53) + scopeSway * 0.005f * sinf(tNow * 0.8f + 1);
         float deadDrop = dead ? smooth(0, 1.2f, deadT) : 0;
         camPos = v3(player.x + sinf(bobPh) * 0.022f * moveAmt * cosf(yaw), terrainH(player.x, player.z) + 1.66f - fabsf(cosf(bobPh)) * 0.035f * moveAmt - deadDrop * 1.2f, player.z - sinf(bobPh) * 0.022f * moveAmt * sinf(yaw));
         camF = v3(sinf(sy) * cosf(sp), sinf(sp), cosf(sy) * cosf(sp));
@@ -6513,6 +6746,7 @@ int main(int argc, char* argv[]) {
         updateGun(dt, lookDX, lookDY);
         updateZombies(dt);
         updateMission(dt);
+        updateStress(dt);
         updateRange(dt);
         updateFarSounds(dt);
         updatePhysics(dt);
@@ -6521,7 +6755,7 @@ int main(int argc, char* argv[]) {
         if (dead) deadT += dt;
         else { regenT -= dt; if (regenT <= 0) hp = std::min(100.0f, hp + 9 * dt); }
         hurtFlash = std::max(0.0f, hurtFlash - dt * 1.6f);
-        GRADE_SAT = 0.78f * (0.35f + 0.65f * smooth(10, 60, hp));
+        GRADE_SAT = 0.78f * (0.35f + 0.65f * smooth(10, 60, hp)) * (1.0f - 0.3f * stress);
         for (int b = 0; b < B_COUNT; b++) btns[b].press = std::max(0.0f, btns[b].press - dt * 4);
         msgT = std::max(0.0f, msgT - dt);
         ambT -= dt;   // the woods at night: owls, snapping branches, and things screaming far away
@@ -6687,16 +6921,28 @@ int main(int argc, char* argv[]) {
             fillRect(40 * u, cy + rr + 40 * u, 260 * u, 10 * u, 0, 0, 0, 140);
             fillRect(40 * u, cy + rr + 40 * u, 260 * u * hp / 100, 10 * u, (Uint8)(hp < 35 ? 220 : 210), (Uint8)(hp < 35 ? 40 : 200), (Uint8)(hp < 35 ? 30 : 190), 200);
             if (stamina < 0.999f) { fillRect(40 * u, cy + rr + 56 * u, 260 * u, 6 * u, 0, 0, 0, 120); fillRect(40 * u, cy + rr + 56 * u, 260 * u * stamina, 6 * u, 150, 190, 230, 190); }
+            if (stress > 0.03f) {
+                fillRect(40 * u, cy + rr + 70 * u, 260 * u, 6 * u, 0, 0, 0, 120);
+                fillRect(40 * u, cy + rr + 70 * u, 260 * u * stress, 6 * u, (Uint8)(190 + 60 * stress), (Uint8)(190 - 120 * stress), (Uint8)(110 - 70 * stress), 210);
+                drawText("STRESS", 40 * u + 270 * u, cy + rr + 68 * u, 1.6f * u, 215, 190, 170, 180, 0);
+            }
         }
         if (ZOMBIES) {
-            char b[72]; int alive = 0, snp = 0; for (auto& z : zombies) if (z.state != 2) { if (z.sniper) snp++; else alive++; }
+            char b[72]; int alive = 0, snp = 0, sol = 0; for (auto& z : zombies) if (z.state != 2) { if (z.sniper) snp++; else if (z.soldier) sol++; else alive++; }
             if (hordeOn) snprintf(b, sizeof b, "HORDE ON   %d CLOSE   KILLS %d", alive, kills);
             else if (inForest(player)) snprintf(b, sizeof b, "OUT IN THE FIELD   KILLS %d", kills);
             else if (alive) snprintf(b, sizeof b, "%d STILL COMING   KILLS %d", alive, kills);
             else snprintf(b, sizeof b, "RANGE IS HOT   KILLS %d", kills);
             drawText(b, W * 0.5f, 24 * u, 2.8f * u, 225, 215, 200, 200, 1);
+            if (sol > 0) { char c[40]; snprintf(c, sizeof c, "HOSTILE SOLDIERS %d", sol); drawText(c, W * 0.5f, 152 * u, 2.2f * u, 255, 120, 90, 210, 1); }
         }
         if (!dead && !settingsOpen) drawMissionHUD(u);
+        if (stress > 0.4f && !dead) {   // tunnel vision, pulsing with the heartbeat
+            float k = (stress - 0.4f) / 0.6f, pul = 0.65f + 0.35f * sinf(heartPh * 6.2832f);
+            for (int i = 0; i < 6; i++) { float t = (30 + i * 26) * u, a = 255 * k * 0.5f * pul * (1.0f - i / 6.0f);
+                fillRect(0, 0, (float)W, t, 10, 0, 0, (Uint8)(a * 0.7f)); fillRect(0, H - t, (float)W, t, 10, 0, 0, (Uint8)(a * 0.7f));
+                fillRect(0, 0, t * 1.6f, (float)H, 10, 0, 0, (Uint8)a); fillRect(W - t * 1.6f, 0, t * 1.6f, (float)H, 10, 0, 0, (Uint8)a); }
+        }
         if (hitT > 0 && !dead) drawText(hitTxt, W * 0.5f, H * 0.56f, 3.2f * u, 255, 225, 160, (Uint8)(255 * std::min(1.0f, hitT * 1.5f)), 1);
         if (gun.ads.x > 0.6f && !dead && !gun.inspecting) {   // rangefinder while aiming
             Hit rh = castRay(camPos, camF, 160, false); char b[32];
