@@ -3763,19 +3763,19 @@ struct GMat { V3 base; float kd, ke, ks, ex; bool metal; V3 emis; float clear, a
 static const GMat GMATS[GM_COUNT] = {
     {{0.66f, 0.67f, 0.70f}, 0.16f, 0.82f, 1.5f, 90, true, {0, 0, 0}, 0.0f, 0.45f, 0.05f},     // polished stainless
     {{0.02f, 0.02f, 0.02f}, 1.00f, 0.04f, 0.05f, 10, false, {0, 0, 0}, 0, 0, 1},               // bore / holes
-    {{0.13f, 0.13f, 0.135f}, 0.90f, 0.12f, 0.25f, 9, false, {0, 0, 0}, 0, 0, 1},               // black rubber
+    {{0.20f, 0.20f, 0.21f}, 1.0f, 0.12f, 0.25f, 9, false, {0, 0, 0}, 0, 0, 1},               // black rubber
     {{0.88f, 0.66f, 0.32f}, 0.40f, 0.85f, 1.10f, 55, true, {0, 0, 0}, 0.0f, 0.3f, 0.25f},     // brass
     {{0.80f, 0.46f, 0.30f}, 0.45f, 0.75f, 0.90f, 45, true, {0, 0, 0}, 0, 0, 0.35f},            // copper
     {{1.00f, 0.12f, 0.05f}, 1.00f, 0.10f, 0.40f, 30, false, {0.30f, 0.02f, 0.01f}, 0, 0, 1},
-    {{0.06f, 0.06f, 0.065f}, 0.80f, 0.30f, 0.55f, 40, false, {0, 0, 0}, 0.1f, 0, 0.5f},       // black steel
+    {{0.13f, 0.13f, 0.14f}, 0.95f, 0.30f, 0.55f, 40, false, {0, 0, 0}, 0.1f, 0, 0.5f},       // black steel
     {{0.54f, 0.55f, 0.58f}, 0.30f, 0.70f, 0.95f, 38, true, {0, 0, 0}, 0.0f, 0.8f, 0.55f},     // satin steel
-    {{0.17f, 0.175f, 0.185f}, 0.80f, 1.10f, 1.20f, 24, false, {0, 0, 0}, 0.0f, 0.0f, 0.8f},   // parkerised dark grey metal
-    {{0.12f, 0.12f, 0.125f}, 0.85f, 0.55f, 0.55f, 14, false, {0, 0, 0}, 0, 0, 1},              // black polymer
+    {{0.30f, 0.31f, 0.325f}, 0.95f, 1.10f, 1.20f, 24, false, {0, 0, 0}, 0.0f, 0.0f, 0.8f},   // parkerised dark grey metal
+    {{0.22f, 0.22f, 0.23f}, 1.0f, 0.55f, 0.55f, 14, false, {0, 0, 0}, 0, 0, 1},              // black polymer
     {{0.55f, 0.06f, 0.045f}, 0.90f, 0.30f, 0.60f, 30, false, {0, 0, 0}, 0.3f, 0, 1},           // red shell hull
     {{0.02f, 0.04f, 0.07f}, 0.20f, 1.80f, 2.20f, 90, false, {0.01f, 0.02f, 0.04f}, 1.0f, 0, 0},   // lens glass
     {{0.26f, 0.26f, 0.27f}, 0.65f, 0.80f, 0.80f, 25, false, {0, 0, 0}, 0.0f, 0.2f, 0.7f},     // anodised aluminium
-    {{0.09f, 0.085f, 0.08f}, 0.95f, 0.10f, 0.15f, 8, false, {0, 0, 0}, 0, 0, 1},               // tactical glove
-    {{0.10f, 0.11f, 0.13f}, 0.95f, 0.05f, 0.05f, 6, false, {0, 0, 0}, 0, 0, 1},                // sleeve
+    {{0.20f, 0.19f, 0.17f}, 1.0f, 0.10f, 0.15f, 8, false, {0, 0, 0}, 0, 0, 1},               // tactical glove
+    {{0.17f, 0.20f, 0.15f}, 1.0f, 0.05f, 0.05f, 6, false, {0, 0, 0}, 0, 0, 1},                // sleeve
     {{0.075f, 0.077f, 0.082f}, 0.85f, 0.75f, 1.0f, 34, false, {0, 0, 0}, 0.25f, 0.15f, 0.45f},   // black nitride slide steel
     {{0.085f, 0.085f, 0.088f}, 0.9f, 0.35f, 0.35f, 12, false, {0, 0, 0}, 0, 0, 1},             // matte black polymer frame
     {{0.34f, 0.17f, 0.085f}, 0.95f, 0.50f, 0.55f, 26, false, {0, 0, 0}, 0.7f, 0, 1},           // lacquered walnut (checkered)
