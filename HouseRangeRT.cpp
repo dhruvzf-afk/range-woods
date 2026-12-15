@@ -72,7 +72,7 @@ static const int   TREE_COUNT    = 950;    // pines in the forest (fewer = faste
 static const bool  SHOW_FPS      = true;
 static const bool  RT_REFLECTIONS = true;   // ray-traced reflections on the guns (cheap: 32 rays a frame)
 static const bool  RT_SHADOWS    = true;   // ray-traced flashlight shadows (trees, rocks, walls and zombies)
-static const int   FPS_CAP       = 60;     // frame cap on 90/120/144 Hz screens (0 = off)
+static const int   FPS_CAP       = 0;      // frame cap on 90/120/144 Hz screens (0 = off)
 static const float LIGHT_GAIN    = 1.85f;  // brightness of every lamp
 static float GRADE_SAT = 0.78f;           // colour saturation of the 'camera'
 
@@ -609,22 +609,34 @@ static void buildAtlas() {
     TL { UV; float c = 0.55f + 0.1f * vnoise(u * 8, v * 8, 8, 8, 361); int hx = x % 16, hy = y % 16; if (sq(hx - 8) + sq(hy - 8) < 5) c = 0.08f;
         PUT(T_PEG, x, y, c * 0.85f, c * 0.65f, c * 0.45f); }
 
-    // ---- gun surfaces (grey: they modulate the lit colour) ----
-    TL { UV; float c = 0.84f + 0.10f * hash2(x, y, 401) + 0.07f * (vnoise(u * 16, v * 16, 16, 16, 402) - 0.5f) + 0.05f * (vnoise(u * 4, v * 4, 4, 4, 403) - 0.5f);
+    // ---- gun surfaces (grey: they modulate the lit colour): worn coatings, grime, pits, edge wear, machining marks, woven glove cloth ----
+    TL { UV; float lo = vnoise(u * 3, v * 3, 3, 3, 403), mi = vnoise(u * 14, v * 14, 14, 14, 402), fi = hash2(x, y, 401);
+        float c = 0.76f + 0.07f * (lo - 0.5f) + 0.06f * (mi - 0.5f) + 0.07f * (fi - 0.5f);
+        c -= 0.03f * vnoise(u * 2, v * 60, 2, 60, 408);                                  // machining marks
+        float gr = vnoise(u * 5, v * 5, 5, 5, 409); if (gr > 0.6f) c *= 1.0f - 0.35f * (gr - 0.6f) / 0.4f;   // grime pooling
+        float wm = vnoise(u * 7, v * 7, 7, 7, 410); if (wm > 0.62f && fi > 0.78f) c = 0.95f;   // bare-metal flecks where the coating wore
+        if (hash2(x, y, 413) > 0.985f) c *= 0.55f;                                       // pits
         PUT(T_GMETAL, x, y, c, c, c * 1.02f); }
-    for (int k = 0; k < 9; k++) {   // fine scratches + handling wear
-        float a = hash2(k, 1, 404) * PI, cx = hash2(k, 2, 405) * 128, cy = hash2(k, 3, 406) * 128, L = 10 + hash2(k, 4, 407) * 40;
-        for (int t = 0; t < (int)L; t++) { int x = (int)(cx + cosf(a) * t) & 127, y = (int)(cy + sinf(a) * t) & 127; PUT(T_GMETAL, x, y, 1.0f, 1.0f, 1.0f); }
+    for (int k = 0; k < 16; k++) {   // scratches: mostly bright bare metal, a few dark gouges
+        float a = hash2(k, 1, 404) * PI, cx = hash2(k, 2, 405) * 128, cy = hash2(k, 3, 406) * 128, L = 8 + hash2(k, 4, 407) * 42; float sv = k % 5 == 4 ? 0.45f : 0.98f;
+        for (int t = 0; t < (int)L; t++) { int x = (int)(cx + cosf(a) * t) & 127, y = (int)(cy + sinf(a) * t) & 127; PUT(T_GMETAL, x, y, sv, sv, sv); }
     }
-    TL { UV; bool dot_ = ((x * 7 + y * 13) % 5) == 0 || ((x + y * 3) % 7) == 0; float c = 0.8f + (dot_ ? 0.14f : 0.0f) + 0.06f * hash2(x, y, 411) + 0.05f * (vnoise(u * 8, v * 8, 8, 8, 412) - 0.5f);
+    TL { UV; bool dot_ = ((x * 7 + y * 13) % 5) == 0 || ((x + y * 3) % 7) == 0; float lo = vnoise(u * 4, v * 4, 4, 4, 414);
+        float c = 0.74f + (dot_ ? 0.1f : 0.0f) + 0.06f * hash2(x, y, 411) + 0.08f * (lo - 0.5f) + 0.05f * (vnoise(u * 8, v * 8, 8, 8, 412) - 0.5f);   // stipple + moulding sheen
+        float wm = vnoise(u * 6, v * 6, 6, 6, 415); if (wm > 0.66f && hash2(x, y, 416) > 0.7f) c += 0.12f;   // rubbed-pale high spots
+        float gr = vnoise(u * 5, v * 5, 5, 5, 417); if (gr > 0.65f) c *= 0.82f;                               // dirt
         PUT(T_GPOLY, x, y, c, c, c); }
-    TL { UV; float c = 0.80f + 0.13f * vnoise(u * 2, v * 72, 2, 72, 421) + 0.05f * hash2(x, y, 422) + 0.04f * vnoise(u * 6, v * 6, 6, 6, 423);
+    TL { UV; float c = 0.78f + 0.12f * vnoise(u * 2, v * 72, 2, 72, 421) + 0.05f * hash2(x, y, 422) + 0.04f * vnoise(u * 6, v * 6, 6, 6, 423);
+        float tn = vnoise(u * 4, v * 4, 4, 4, 428); if (tn > 0.6f) c *= 1.0f - 0.22f * (tn - 0.6f) / 0.4f;   // tarnish / oil film
+        if (hash2(x, y, 429) > 0.99f) c *= 0.6f;
         PUT(T_GSTEEL, x, y, c, c, c * 1.01f); }
-    for (int k = 0; k < 6; k++) {
-        float a = hash2(k, 1, 424) * PI, cx = hash2(k, 2, 425) * 128, cy = hash2(k, 3, 426) * 128, L = 8 + hash2(k, 4, 427) * 30;
-        for (int t = 0; t < (int)L; t++) { int x = (int)(cx + cosf(a) * t) & 127, y = (int)(cy + sinf(a) * t) & 127; PUT(T_GSTEEL, x, y, 0.88f, 0.88f, 0.88f); }
+    for (int k = 0; k < 14; k++) {
+        float a = hash2(k, 1, 424) * PI, cx = hash2(k, 2, 425) * 128, cy = hash2(k, 3, 426) * 128, L = 6 + hash2(k, 4, 427) * 34; float sv = k % 4 == 3 ? 0.7f : 0.93f;
+        for (int t = 0; t < (int)L; t++) { int x = (int)(cx + cosf(a) * t) & 127, y = (int)(cy + sinf(a) * t) & 127; PUT(T_GSTEEL, x, y, sv, sv, sv); }
     }
-    TL { UV; float c = 0.78f + 0.12f * vnoise(u * 10, v * 10, 10, 10, 431) + 0.06f * hash2(x, y, 432); if (((x / 2 + y / 2) & 7) == 0) c *= 0.9f;
+    TL { UV; float rib = 0.5f + 0.5f * cosf((x + ((y / 3) & 1) * 2) * 1.5708f);   // knitted ribs, rows offset like real glove fabric
+        float c = 0.62f + 0.2f * rib + 0.05f * hash2(x, y, 432) + 0.12f * (vnoise(u * 3, v * 3, 3, 3, 431) - 0.5f);   // folds
+        float sl = vnoise(u * 5, v * 5, 5, 5, 433); if (sl > 0.64f) c *= 0.78f;                                     // sweat and dirt
         PUT(T_GLEATHER, x, y, c, c, c); }
 
     // ---- outdoors ----
@@ -2826,6 +2838,7 @@ static void buildSniper() {
     gCylA(v3(0, -0.004f, 0.03f), v3(0, -0.004f, 0.118f), 0.0068f, 12, GM_BRASS, true);
 }
 // ---------- gloved hands with real fingers ----------
+static void gGloveRing(V3 p, V3 d, float r, int mat) { gCylA(p - d * 0.0013f, p + d * 0.0013f, r * 1.07f, 10, mat, false); }
 static void buildHands() {
     // right hand around a pistol grip: origin = grip centre, +y up the grip, +z forward
     GPc = &gp[GP_HANDR];
@@ -2835,12 +2848,19 @@ static void buildHands() {
         float y = 0.026f - i * 0.0185f, r = i == 3 ? 0.0074f : 0.0085f;
         std::vector<V3> f = {v3(0.026f, y, 0.016f), v3(0.018f, y, 0.036f), v3(-0.004f, y - 0.002f, 0.04f), v3(-0.021f, y - 0.003f, 0.026f)};
         gCapsules(f, r, GM_GLOVE);
+        for (int j = 1; j <= 2; j++) gGloveRing(f[j], norm(f[j + 1] - f[j]), r * (1 - 0.08f * j), GM_RUBBER);   // glove finger seams
+        gCapsules({v3(0.0285f, y, 0.010f), v3(0.0285f, y, 0.022f)}, 0.0072f, GM_RUBBER);                       // knuckle guard
     }
+    gOBox(v3(0.0345f, -0.004f, -0.006f), v3(1, 0, 0), v3(0, 1, 0), v3(0, 0, 1), 0.0016f, 0.03f, 0.022f, GM_RUBBER, -0.0003f);   // back-of-hand plate
     { std::vector<V3> th = {v3(-0.012f, 0.03f, -0.036f), v3(-0.024f, 0.04f, -0.01f), v3(-0.024f, 0.043f, 0.012f)}; gCapsules(th, 0.0098f, GM_GLOVE); }   // thumb over the top
     gOBox(v3(0.0f, 0.037f, -0.03f), v3(1, 0, 0), v3(0, 1, 0), v3(0, 0, 1), 0.017f, 0.008f, 0.012f, GM_GLOVE);   // web of the thumb
     gCylA(v3(0.01f, -0.04f, -0.05f), v3(0.025f, -0.15f, -0.2f), 0.033f, 16, GM_GLOVE, false);                   // wrist
     gKnurlA(v3(0.022f, -0.13f, -0.175f), v3(0.026f, -0.145f, -0.195f), 0.042f, 14, GM_SLEEVE, false);        // cuff
     gCylA(v3(0.025f, -0.14f, -0.19f), v3(0.06f, -0.36f, -0.46f), 0.047f, 18, GM_SLEEVE, false);              // sleeve
+    { V3 a = v3(0.01f, -0.04f, -0.05f), b = v3(0.025f, -0.15f, -0.2f); gCylA(lerp3(a, b, 0.5f), lerp3(a, b, 0.66f), 0.0345f, 16, GM_RUBBER, false);   // wrist strap
+      gOBox(lerp3(a, b, 0.58f) + v3(0.034f, 0, 0), v3(1, 0, 0), norm(b - a), v3(0, 0, 1), 0.003f, 0.009f, 0.007f, GM_RUBBER, -0.0003f);                  // buckle
+      V3 a2 = v3(0.025f, -0.14f, -0.19f), b2 = v3(0.06f, -0.36f, -0.46f), d2 = norm(b2 - a2); float ft[3] = {0.1f, 0.28f, 0.5f};
+      for (int k = 0; k < 3; k++) gCylA(lerp3(a2, b2, ft[k]), lerp3(a2, b2, ft[k]) + d2 * 0.013f, 0.0488f - 0.0004f * k, 18, GM_SLEEVE, false); }   // fabric folds
     // left support hand cupping a forend: origin = forend axis, palm under, fingers up the left side
     GPc = &gp[GP_HANDL];
     gOBox(v3(0.0f, -0.043f, 0.0f), v3(1, 0, 0), v3(0, 1, 0), v3(0, 0, 1), 0.024f, 0.012f, 0.042f, GM_GLOVE);     // palm
@@ -2848,11 +2868,16 @@ static void buildHands() {
         float z = 0.03f - i * 0.0195f, r = i == 3 ? 0.0072f : 0.0083f;
         std::vector<V3> f = {v3(-0.022f, -0.042f, z), v3(-0.034f, -0.024f, z), v3(-0.036f, 0.0f, z + 0.001f), v3(-0.029f, 0.02f, z + 0.002f)};
         gCapsules(f, r, GM_GLOVE);
+        for (int j = 1; j <= 2; j++) gGloveRing(f[j], norm(f[j + 1] - f[j]), r * (1 - 0.08f * j), GM_RUBBER);
     }
+    gCapsules({v3(-0.0405f, -0.02f, 0.04f), v3(-0.0405f, -0.02f, -0.04f)}, 0.0058f, GM_RUBBER);   // knuckle guard strip
     { std::vector<V3> th = {v3(0.02f, -0.045f, -0.025f), v3(0.031f, -0.026f, -0.004f), v3(0.032f, -0.006f, 0.016f)}; gCapsules(th, 0.0095f, GM_GLOVE); }
     gCylA(v3(-0.005f, -0.05f, -0.03f), v3(-0.04f, -0.15f, -0.16f), 0.032f, 16, GM_GLOVE, false);
     gKnurlA(v3(-0.034f, -0.135f, -0.14f), v3(-0.04f, -0.15f, -0.16f), 0.041f, 14, GM_SLEEVE, false);
     gCylA(v3(-0.04f, -0.145f, -0.155f), v3(-0.13f, -0.34f, -0.42f), 0.046f, 18, GM_SLEEVE, false);
+    { V3 a = v3(-0.005f, -0.05f, -0.03f), b = v3(-0.04f, -0.15f, -0.16f); gCylA(lerp3(a, b, 0.5f), lerp3(a, b, 0.66f), 0.0335f, 16, GM_RUBBER, false);   // wrist strap
+      V3 a2 = v3(-0.04f, -0.145f, -0.155f), b2 = v3(-0.13f, -0.34f, -0.42f), d2 = norm(b2 - a2); float ft[3] = {0.1f, 0.28f, 0.5f};
+      for (int k = 0; k < 3; k++) gCylA(lerp3(a2, b2, ft[k]), lerp3(a2, b2, ft[k]) + d2 * 0.013f, 0.0468f - 0.0004f * k, 18, GM_SLEEVE, false); }
 }
 // ---------- helpers for the new guns ----------
 // (x,y) profile extruded along z with BOTH ends capped; points are doubled so every corner stays sharp
@@ -3653,7 +3678,7 @@ struct Gun {
     int act; float actT; int actStage; bool flagA, flagB, flagC, emptyReload, stopReload; float stageT;   // long-gun actions
     float pump, bolt, boltRot, charge, shellK; bool magVis; V3 magOff; float magRot; bool spentInChamber;
     Spring slide, sprint; bool slideLocked; float slideHold;   // pistol slide, running pose
-    float fumbleT; bool willFumble, fumbled;   // shaky-handed reloads
+    float fumbleT; bool willFumble, fumbled; int fumbleKind;   // shaky-handed reloads
 } gun;
 
 struct GunPose { V3 pos; float yaw, pitch, roll; V3 pivot; float swing; };
@@ -3731,7 +3756,7 @@ static void prepLightsAt(V3 eye, bool firstPerson) {
     }
     if (muzzleT > 0) { gl[ngl].point = true; gl[ngl].pos = toView(muzzleW); gl[ngl].col = v3(1.0f, 0.7f, 0.35f) * (muzzleT * 2.5f); ngl++; }
     gEnv = std::min(1.2f, total * 0.8f + (flashOn ? 0.3f : 0) + 0.12f);
-    gAmb = v3(1.0f, 0.82f, 0.62f) * (total * 0.18f + 0.05f) + AMBC * (0.38f + 0.1f * mvis);
+    gAmb = v3(1.0f, 0.82f, 0.62f) * (total * 0.18f + 0.16f) + AMBC * (0.55f + 0.1f * mvis);
     upVS = v3(dot(v3(0, 1, 0), camR), dot(v3(0, 1, 0), camU), dot(v3(0, 1, 0), camF));
 }
 struct GMat { V3 base; float kd, ke, ks, ex; bool metal; V3 emis; float clear, aniso, rough; };   // clear = lacquer / clear-coat, aniso = brushed streaks, rough = how blurred the reflections are
@@ -5229,7 +5254,7 @@ static void startReload() {
     if (curW == W_SG || curW == W_M24) { if (W.mag >= WD[curW].magSize) return; }
     else if (isPistol(curW)) { if (W.mag >= WD[curW].magSize) return; }
     else if (W.mag >= WD[curW].magSize && W.chambered) return;
-    gun.act = 1; gun.actT = 0; gun.actStage = 0; gun.flagA = gun.flagB = gun.flagC = false; gun.stopReload = false; gun.fumbleT = 0; gun.fumbled = false; gun.willFumble = frand() < fumbleChance();
+    gun.act = 1; gun.actT = 0; gun.actStage = 0; gun.flagA = gun.flagB = gun.flagC = false; gun.stopReload = false; gun.fumbleT = 0; gun.fumbled = false; gun.willFumble = frand() < fumbleChance(); gun.fumbleKind = frand() < 0.5f ? 0 : 1;
     gun.emptyReload = (curW == W_M4 || isPistol(curW)) ? (W.mag == 0) : !W.chambered;
     runOn = false;
 }
@@ -5430,8 +5455,14 @@ static void updateAction(float dt) {
         bool sn = curW == W_SN; float sc = sn ? 1.25f : 1.0f;
         float tOut = 0.32f * sc, tIn0 = 0.62f * sc, tSeat = 1.12f * sc;
         if (T > tOut && !gun.flagA) { gun.flagA = true; play(S_MAGOUT, 0.8f); dropMag(curW); gun.magVis = false; W.reserve += W.mag; W.mag = 0; }
-        if (gun.willFumble && !gun.fumbled && T > tIn0 - 0.03f) { gun.fumbled = true; gun.fumbleT = 1.1f; fumbleDropMag(curW); }
-        if (T > tIn0) { gun.magVis = true; float k = smooth(tIn0, tSeat - 0.04f, T); gun.magOff = v3(0, -0.25f * (1 - k), -0.06f * (1 - k)); gun.magRot = 0.35f * (1 - k); }
+        if (gun.willFumble && !gun.fumbled) {
+            if (gun.fumbleKind == 0 && T > tIn0 - 0.03f) { gun.fumbled = true; gun.fumbleT = 1.1f; fumbleDropMag(curW); }
+            else if (gun.fumbleKind == 1 && T > tSeat - 0.2f * sc) { gun.fumbled = true; gun.fumbleT = 1.0f; showMsg("MISSED THE MAG WELL"); play(S_TINK, 0.55f); shake = std::max(shake, 0.15f); }
+        }
+        if (T > tIn0) { gun.magVis = true; float k = smooth(tIn0, tSeat - 0.04f, T); gun.magOff = v3(0, -0.25f * (1 - k), -0.06f * (1 - k)); gun.magRot = 0.35f * (1 - k);
+            if (gun.fumbleT > 0 && gun.fumbleKind == 1) {   // the mag skids around the well instead of going in
+                float w = tNow * 12.0f; gun.magOff = gun.magOff + v3(0.02f * sinf(w) + 0.012f, 0.012f * sinf(w * 1.7f) - 0.01f, -0.02f + 0.012f * cosf(w * 1.3f)); gun.magRot += 0.22f * sinf(w * 0.9f);
+                if (fmodf(tNow, 0.3f) < dt) play(S_TINK, 0.25f); } }
         if (T > tSeat && !gun.flagB) { gun.flagB = true; play(S_MAGIN, 0.9f); int take = std::min(WD[curW].magSize, W.reserve); W.mag = take; W.reserve -= take; gun.recoilP.v -= 2.0f; }
         if (!sn && gun.emptyReload) {
             if (T > 1.35f && !gun.flagC) { gun.flagC = true; play(S_CHARGE, 0.9f); }
